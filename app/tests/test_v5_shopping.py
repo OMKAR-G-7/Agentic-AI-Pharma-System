@@ -135,6 +135,15 @@ class ShoppingTests(unittest.TestCase):
         self.assertEqual(self.cart(), {92001: 2, 92003: 1})
         self.assertEqual(self.send("Proceed to checkout")["stage"], "CHECKOUT_VALIDATED")
 
+    def test_voice_card_adds_the_selected_product_only_after_confirmation(self):
+        first = self.send("I need 2 Pyrxol", "voice")
+        selected = next(row for row in first["candidates"] if row["product_id"] == 92001)
+        self.assertEqual(self.send(selected["select_command"], "voice")["stage"], "CONFIRM_PRODUCT")
+        self.assertEqual(self.cart(), {})
+        self.assertIn("expired", self.send(selected["select_command"], "voice")["response"])
+        self.assertEqual(self.send("yes", "voice")["stage"], "ADDED_TO_CART")
+        self.assertEqual(self.cart(), {92001: 2})
+
     def test_voice_typo_confirmation_cancellation_and_session_isolation(self):
         first = self.send("I need 2 Pyrxol", "voice")
         self.assertTrue(first["candidates"])

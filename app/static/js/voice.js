@@ -468,7 +468,7 @@ App.page('voice-assistant', () => {
     }
 
 
-    async function send(text, id = session) {
+    async function send(text, id = session, label = text) {
 
         if (
             busy ||
@@ -480,9 +480,9 @@ App.page('voice-assistant', () => {
 
         input.value = '';
 
-        transcript(text);
+        transcript(label);
 
-        add('user', '', text);
+        add('user', '', label);
 
         state(
             'processing',
@@ -990,7 +990,7 @@ speechStartedAt: 0,
     }
 
 
-    function manual(text) {
+    function manual(text, label) {
 
         if (busy) return;
 
@@ -1051,26 +1051,7 @@ speechStartedAt: 0,
     );
 
 
-    // Interactive agent buttons
-
-    log.addEventListener(
-        'click',
-        event => {
-
-            const button =
-                event.target.closest('[data-agent-reply]');
-
-            if (
-                button &&
-                !busy &&
-                button.closest('.msg') === log.lastElementChild
-            ) {
-
-                manual(button.dataset.agentReply);
-            }
-        }
-    );
-
+    Assistant.bindReplies(log, () => busy, manual);
 
     // Release microphone when leaving the page
 
