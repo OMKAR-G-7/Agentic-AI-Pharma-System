@@ -1,5 +1,6 @@
 import re
 
+from app.services.order_extraction_service import NUMBER_PATTERN, parse_quantity
 from app.services.cart_service import (
     get_cart,
     get_customer_carts,
@@ -64,7 +65,7 @@ class CartAgent:
 
         query = self.normalize(medicine)
 
-        if query in {"it", "this", "that", ""}:
+        if query in {"it", "this", "that", "this medicine", "that medicine", ""}:
 
             if pending.get("cart_id") == cart["cart_id"]:
 
@@ -341,11 +342,9 @@ class CartAgent:
             text
         )
 
-        if not any([
-            remove_match,
-            quantity_match,
-            relative_match
-        ]):
+        increment_match = re.fullmatch(rf"add ({NUMBER_PATTERN}) more(?: (?:units?|of (?:it|that)))?", text)
+
+        if not any((remove_match, quantity_match, relative_match, increment_match)):
             return None
 
         cart = self.get_active_cart(customer_id)
@@ -369,9 +368,9 @@ class CartAgent:
             quantity = int(quantity_match.group(2))
 
         else:
-
             medicine = "it"
-            quantity = int(relative_match.group(1))
+            if relative_match:
+                quantity = int(relative_match.group(1))
 
         matches = self.resolve_item(
             cart,
@@ -396,6 +395,9 @@ class CartAgent:
 
 
         item = matches[0]
+        if increment_match:
+            quantity = item["quantity"] + parse_quantity(increment_match[1])
+
 
 
         if quantity is not None and quantity <= 0:
@@ -449,7 +451,8 @@ class CartAgent:
                 customer_id=customer_id,
                 cart_id=cart["cart_id"],
                 product_id=item["product_id"],
-                quantity=quantity
+                quantity=quantity,
+                expected_items=get_cart_snapshot(cart) if increment_match else None,
             )
 
         except ValueError as error:
@@ -481,7 +484,11 @@ class CartAgent:
                 + self.summarize(updated_cart)
                 + "\n\nWould you like anything else?"
             ),
-            "changed": True
+            "changed": True,
+            "cart_context": {
+                "stage": "ADDED_TO_CART", "cart_id": cart["cart_id"], "product_id": item["product_id"],
+                "medicine": item["product_name"], "quantity": quantity,
+            } if quantity is not None else None,
         }
 
 

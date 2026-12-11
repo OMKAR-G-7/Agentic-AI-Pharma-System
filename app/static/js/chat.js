@@ -80,6 +80,22 @@ const Assistant = {
 
       let html = `<p style="white-space:pre-wrap">${esc(answer)}</p>`;
 
+      for (const candidate of data.candidates || []) {
+        const stock = candidate.stock_quantity == null ? null : candidate.stock_quantity > 0 ? "In stock" : "Out of stock";
+        const prescription = {TRUE: "Prescription required", FALSE: "Prescription not required", UNKNOWN: "Policy needs pharmacist review"}[candidate.prescription_status];
+        const labels = [
+          candidate.brand_name, candidate.generic_name, candidate.strength, candidate.dosage_form, candidate.package_size,
+          candidate.price_inr == null ? null : `₹${Number(candidate.price_inr).toFixed(2)}`,
+          stock, prescription,
+          candidate.is_simulated_policy ? "Simulated classification" : null,
+          candidate.match_method === "FUZZY" ? "Similar spelling. Confirm the exact product." : null,
+        ].filter(Boolean);
+        html += `<div class="card"><strong>${esc(candidate.product_name)}</strong>
+          <p>${esc(labels.join(" · "))}</p>
+          <button type="button" class="btn btn-outline btn-sm" data-agent-reply="${esc(candidate.select_command)}"
+            ${candidate.stock_quantity === 0 ? "disabled" : ""}>Select</button></div>`;
+      }
+
       const answerLower = answer.toLowerCase();
 
       if (
