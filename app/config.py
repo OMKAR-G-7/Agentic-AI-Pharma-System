@@ -114,3 +114,17 @@ if not 1 <= BACKUP_RETENTION_DAYS <= 3650:
 BACKUP_INTERVAL_HOURS = int(os.getenv("BACKUP_INTERVAL_HOURS", "0"))
 if not 0 <= BACKUP_INTERVAL_HOURS <= 8760:
     raise ValueError("Backup interval must be between 0 and 8760 hours.")
+
+FORECAST_METHOD = os.getenv("FORECAST_METHOD", "moving_average").strip().lower()
+if FORECAST_METHOD not in {"moving_average", "weighted_moving_average"}:
+    raise ValueError("Unsupported FORECAST_METHOD.")
+
+PRESCRIPTION_OCR_BINARY = os.getenv("PRESCRIPTION_OCR_BINARY", "").strip()
+PRESCRIPTION_OCR_TIMEOUT = int(os.getenv("PRESCRIPTION_OCR_TIMEOUT", "12"))
+if not 1 <= PRESCRIPTION_OCR_TIMEOUT <= 60:
+    raise ValueError("Prescription OCR timeout must be between 1 and 60 seconds.")
+
+CONFIRMATION_TTL_SECONDS = int(os.getenv("CONFIRMATION_TTL_SECONDS", "300"))
+SESSION_MAX_AGE_SECONDS = int(os.getenv("SESSION_MAX_AGE_SECONDS", "1209600"))
+if not 30 <= CONFIRMATION_TTL_SECONDS <= 3600 or not 300 <= SESSION_MAX_AGE_SECONDS <= 2592000:
+    raise ValueError("Conversation confirmation or session lifetime is outside its supported range.")

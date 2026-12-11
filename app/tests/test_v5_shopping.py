@@ -108,6 +108,18 @@ class ShoppingTests(unittest.TestCase):
         self.assertEqual(self.cart(), {})
         self.assertIn("expired", self.send(selection)["response"])
 
+    def test_product_filters_and_numbered_quantity_keep_the_catalogue_choice(self):
+        self.assertEqual(self.send("I need some Pyrexol")["stage"], "SELECT_PRODUCT")
+        available = self.send("show only available products")
+        self.assertEqual([row["product_id"] for row in available["candidates"]], [92001, 92002])
+        narrowed = self.send("show me the 500 mg tablet")
+        self.assertEqual([row["product_id"] for row in narrowed["candidates"]], [92001])
+        chosen = self.send("add two of the first product")
+        self.assertEqual(chosen["stage"], "CONFIRM_PRODUCT")
+        self.assertEqual(self.cart(), {})
+        self.send("yes")
+        self.assertEqual(self.cart(), {92001: 2})
+
     def test_other_options_advances_to_next_page_and_invalidates_old_cards(self):
         first = self.send("I need some Vidamax")
         self.assertEqual(len(first["candidates"]), 5)

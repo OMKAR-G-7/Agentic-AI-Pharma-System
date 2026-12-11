@@ -1148,6 +1148,18 @@
 <section id="recovery-panel" class="dashboard-section" hidden>
   <h2>Recovery and restocking</h2>
   <p id="recovery-message" role="status"></p>
+  <h3>Operations analytics</h3>
+  <form id="operations-filters">
+    <label>From <input name="start" type="date"></label>
+    <label>Through <input name="end" type="date"></label>
+    <label>Order status <input name="order_status" placeholder="COMPLETED"></label>
+    <label>Product category <input name="category"></label>
+    <label>Inventory <select name="inventory_state"><option value="">All</option><option>AVAILABLE</option><option>LOW_STOCK</option><option>OUT_OF_STOCK</option><option>UNKNOWN</option></select></label>
+    <label>Agent status <select name="agent_status"><option value="">All</option><option>SUCCESS</option><option>FAILED</option><option>SKIPPED</option><option>REVIEW_REQUIRED</option></select></label>
+    <label>Worker status <select name="worker_status"><option value="">All</option><option>running</option><option>stopped</option></select></label>
+    <button class="btn btn-outline btn-sm" type="submit">Load analytics</button>
+  </form>
+  <dl id="operations-analytics"></dl>
   <h3>Recovery jobs</h3>
   <div data-recovery-load></div>
   <div id="recovery-report"></div>
@@ -1193,7 +1205,7 @@
   </template>
   <ul id="batch-register-list"></ul>
 </section>
-<script src="/static/js/admin-recovery.js?v=2" defer></script>
+<script src="/static/js/admin-recovery.js?v=3" defer></script>
 <script src="/static/js/admin-batches.js" defer></script>
 </main>
 

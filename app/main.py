@@ -1,3 +1,4 @@
+from app.config import SESSION_MAX_AGE_SECONDS
 from datetime import date
 from app.services.inventory_batch_service import available_stock_expression, is_batch_managed
 from app.workers.recovery_worker import recovery_worker_health, start_recovery_worker, stop_recovery_worker
@@ -245,6 +246,7 @@ app.add_middleware(
     SessionMiddleware,
     secret_key=os.environ["SESSION_SECRET"],
     same_site="lax",
+    max_age=SESSION_MAX_AGE_SECONDS,
     https_only=os.getenv("SESSION_HTTPS_ONLY", "false").lower() == "true"
 )
 
@@ -2948,6 +2950,24 @@ def pharmacist_prescriptions(
         )
 
 
+@app.post("/pharmacist/prescriptions/{submission_id}/ocr")
+def pharmacist_prescription_ocr(submission_id: int, _: str = Depends(require_pharmacist)):
+    from app.services.prescription_ocr_service import extract_prescription_text
+
+    try:
+        path, media_type = get_prescription_document(submission_id)
+        result = extract_prescription_text(path, media_type)
+    except FileNotFoundError as error:
+        raise HTTPException(404, "Prescription document not found.") from error
+    except PermissionError as error:
+        raise HTTPException(403, "Document access denied.") from error
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(503, str(error)) from error
+    return JSONResponse(result, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
 @app.get("/pharmacist/prescriptions/{submission_id}/document")
 def pharmacist_prescription_document(
     submission_id: int,
@@ -3952,3 +3972,23 @@ def user_update_stock_alert(
     if not update_alert(customer_id, alert_id, action):
         raise HTTPException(404, "Stock alert not found.")
     return {"message": "Stock alert updated."}
+
+@app.get("/admin/api/operations-analytics")
+def admin_operations_analytics(
+    start: date | None = None,
+    end: date | None = None,
+    order_status: str | None = None,
+    category: str | None = None,
+    inventory_state: Literal["AVAILABLE", "LOW_STOCK", "OUT_OF_STOCK", "UNKNOWN"] | None = None,
+    agent_status: Literal["SUCCESS", "FAILED", "SKIPPED", "REVIEW_REQUIRED"] | None = None,
+    worker_status: Literal["running", "stopped"] | None = None,
+    _: str = Depends(require_admin),
+):
+    from app.services.admin_service import operational_analytics
+
+    if start and end and start > end:
+        raise HTTPException(422, "Start date must be on or before the end date.")
+    return operational_analytics(
+        start.isoformat() if start else None, end.isoformat() if end else None,
+        order_status, category, inventory_state, agent_status, worker_status,
+    )

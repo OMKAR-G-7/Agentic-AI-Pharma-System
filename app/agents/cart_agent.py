@@ -65,7 +65,7 @@ class CartAgent:
 
         query = self.normalize(medicine)
 
-        if query in {"it", "this", "that", "this medicine", "that medicine", ""}:
+        if query in {"it", "this", "that", "this medicine", "that medicine", "last medicine", ""}:
 
             if pending.get("cart_id") == cart["cart_id"]:
 
@@ -298,6 +298,10 @@ class CartAgent:
                 "changed": False
             }
 
+        text = {
+            "remove the last medicine": "remove last medicine",
+            "add another one": "add one more",
+        }.get(text, text)
         text = self.normalize_quantity_command(text)
 
         pending = pending or {}

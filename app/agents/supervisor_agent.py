@@ -406,6 +406,12 @@ class SupervisorAgent:
                 stage=previous_stage
             )
 
+            if message == "please specify a catalogue medicine":
+                return {
+                    "response": "Which medicine would you like? Please give the name and strength if known.",
+                    "intent": None, "stage": previous_stage, "action": None,
+                }
+
             normalized_message = re.sub(
                 r"\s+",
                 " ",

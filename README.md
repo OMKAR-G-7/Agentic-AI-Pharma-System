@@ -508,3 +508,21 @@ Use any separately prepared SQLite snapshot in place of the example backup filen
 ```
 
 The test runner uses disposable application and database copies, blocks outbound socket connections, and supplies dummy payment credentials. The `--legacy-fixtures` option adds synthetic rows required by older scripts. `--smokes` includes standalone legacy scripts and prints the reasons for skipping interactive or externally connected examples. See the [V5 development report](docs/v5-development-report.md) for test results and the manual verification checklist.
+
+## Advanced V5 operations
+
+The **Recovery and restocking** section of the administrator dashboard shows recovery jobs, restocking diagnostics, worker health, execution traces, database backup history, batch inventory, and filtered operational metrics. The customer dashboard has an in-app notification inbox and stock alerts. Chat and voice can reset their own saved conversation without changing the customer's cart or orders.
+
+Real inventory stays subject to normal purchase and prescription controls. For batch-managed inventory, enter a complete, verified opening manifest for stock already on hand. Future receipts record their actual batch and expiry, with early-expiry batches allocated first. An expired or quarantined batch is excluded from saleable availability. Existing unbatched inventory remains compatible. Use the batch register for receiving or quarantining batch-managed stock.
+
+The recovery worker uses bounded, audited retries for Ollama connectivity. Native invoice, notification, refund, fulfillment and payment workflows retain their domain-specific integrity checks. Review-only incidents appear in the recovery dashboard. The worker never creates a replacement charge or approves a prescription.
+
+Optional local OCR supports PNG and JPEG images for approved pharmacists. Install Tesseract and its English language data, then set `PRESCRIPTION_OCR_BINARY` to the absolute executable path and restart the server. OCR output is an editable, temporary draft and remains unverified. [Tesseract installation guidance](https://tesseract-ocr.github.io/tessdoc/Installation)
+
+```powershell
+.\venv\Scripts\python.exe -m scripts.demo_autonomous_restocking
+.\venv\Scripts\python.exe -m scripts.demo_offline_checkout
+.\venv\Scripts\python.exe -m scripts.demo_offline_checkout --confirm-simulated-payment
+```
+
+The offline checkout is a standalone simulation in a temporary database. It does not use the normal Razorpay payment tables. The [advanced V5 development report](docs/v5-advanced-operations.md) documents architecture, APIs, migrations, results, and the remaining verification work.

@@ -137,3 +137,38 @@ async function showTraces(correlationId) {
 }
 
 recoveryPanel.querySelector("[data-trace-actions]").append(dashboardButton("Show recent traces", () => showTraces()));
+
+document.getElementById("operations-filters").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const report = document.getElementById("operations-analytics");
+    const filters = new URLSearchParams();
+    for (const [key, value] of new FormData(event.currentTarget)) {
+        if (value) filters.set(key, value);
+    }
+    try {
+        const data = await recoveryRequest("/admin/api/operations-analytics?" + filters);
+        const groups = {
+            "Current customers": data.current_customers,
+            "Current approved pharmacists": data.current_approved_pharmacists,
+            "Current expiring batches (30 days)": data.current_expiring_batches_30d,
+            "Current catalogue and inventory by source": data.current_catalogue_inventory,
+            "Orders by status": data.orders, "Prescriptions by status": data.prescriptions,
+            "Razorpay Test Mode successful payments (INR)": (data.razorpay_test_success_paise / 100).toFixed(2),
+            "Agent executions": data.agent_executions, "Recovery jobs": data.recovery,
+            "Restocking proposals": data.restocking_proposals, "Current forecasts": data.current_forecasts,
+            "Workers matching filter": data.workers.length,
+        };
+        report.replaceChildren();
+        for (const [label, values] of Object.entries(groups)) {
+            const name = document.createElement("dt");
+            name.textContent = label;
+            const value = document.createElement("dd");
+            value.textContent = typeof values === "object"
+                ? (Object.entries(values).map(([key, count]) => `${key}: ${count}`).join(" · ") || "No records")
+                : values;
+            report.append(name, value);
+        }
+    } catch (error) {
+        report.textContent = error.message;
+    }
+});

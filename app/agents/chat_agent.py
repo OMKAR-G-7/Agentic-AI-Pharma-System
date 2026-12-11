@@ -1709,6 +1709,36 @@ def clarification_handler(
         normalized = message.casefold().rstrip(".!?")
         if normalized in {"cancel", "cancel that", "no", "nothing else"}:
             return {"pending_order": None, "response": "Medicine selection cancelled."}
+        numbered_add = re.fullmatch(rf"add ({NUMBER_PATTERN}) of (.+)", normalized)
+        if numbered_add and option_number(numbered_add[2]) is not None:
+            quantity = parse_quantity(numbered_add[1])
+            pending = {**pending, "quantity": quantity}
+            message = normalized = numbered_add[2]
+
+        available_only = normalized in {"show only available products", "show available products", "show in-stock products"}
+        cheaper_options = normalized in {"show me cheaper options", "show cheaper options", "show cheaper products"}
+        product_filter = re.fullmatch(r"show me (?:the )?(\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|iu))\s+(\w+)", normalized)
+        if available_only or cheaper_options or product_filter:
+            if available_only:
+                filtered = [row for row in all_candidates if (row.get("stock_quantity") or 0) > 0]
+            elif cheaper_options:
+                filtered = sorted((row for row in all_candidates if row.get("price_inr") is not None),
+                                  key=lambda row: row["price_inr"])
+            else:
+                strength = extract_strength(product_filter[1])
+                form = product_filter[2]
+                filtered = [
+                    row for row in all_candidates
+                    if extract_strength(row.get("strength") or row["product_name"]) == strength
+                    and re.search(r"\b" + re.escape(form) + r"s?\b", (row.get("dosage_form") or row["product_name"]).casefold())
+                ]
+            if not filtered:
+                return {"response": "None of the current catalogue matches meet that filter. Try another selection."}
+            return {
+                "pending_order": {**pending, "stage": "SELECT_PRODUCT", "candidate_page": 0, "candidates": filtered},
+                "response": build_clarification_response(medicine, filtered, group_strengths=False),
+            }
+
         selection = re.fullmatch(r"select-catalogue-product (\d+) ([0-9.]+)", message)
         if selection:
             if selection[2] == str(pending.get("confirmation_created_at")):
