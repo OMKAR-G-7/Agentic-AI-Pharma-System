@@ -1,3 +1,4 @@
+from app.services.inventory_batch_service import is_batch_managed
 from contextlib import closing
 
 
@@ -63,6 +64,8 @@ def restocking_diagnostics(after=0, limit=100):
                      WHEN i.inventory_source IS NULL OR i.stock_quantity IS NULL THEN 'INVENTORY_UNKNOWN'
                      WHEN i.inventory_source <> 'SIMULATED' OR m.product_name NOT LIKE 'DEMO %'
                        THEN 'NON_SIMULATED_PRODUCT'
+                     WHEN EXISTS (SELECT 1 FROM inventory_batches b WHERE b.product_id = m.product_id)
+                       THEN 'BATCH_RECEIPT_REQUIRED'
                      WHEN f.product_id IS NULL THEN 'NO_FORECAST'
                      WHEN f.updated_at < datetime('now', '-15 minutes') THEN 'STALE_FORECAST'
                      WHEN f.current_stock <> i.stock_quantity THEN 'STOCK_CHANGED'
@@ -243,6 +246,8 @@ def apply_restock_proposal(
                 )
 
             product_id = proposal["product_id"]
+            if is_batch_managed(conn, product_id):
+                raise ValueError("Receive batch-managed stock through the batch register.")
 
             item = conn.execute("""
                 SELECT

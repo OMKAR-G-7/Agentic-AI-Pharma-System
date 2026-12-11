@@ -4,8 +4,30 @@ const Assistant = {
 
   busy: false,
 
+  async reset(channel) {
+    const response = await fetch(`/api/chat/reset?channel=${channel}`, {
+      method: "POST",
+      credentials: "same-origin"
+    });
+    if (!response.ok) throw new Error("Could not reset the conversation. Try again after signing in.");
+  },
+
   bindReplies(log, isBusy, send) {
     log.addEventListener("click", (event) => {
+      const stockAlert = event.target.closest("button[data-stock-alert]");
+      if (stockAlert && !stockAlert.disabled) {
+        stockAlert.disabled = true;
+        fetch(`/user/api/stock-alerts/${encodeURIComponent(stockAlert.dataset.stockAlert)}`, {method: "POST"})
+          .then(async response => {
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.detail || "Could not save the stock alert.");
+            stockAlert.textContent = "Stock alert saved";
+          }).catch(error => {
+            stockAlert.disabled = false;
+            Toast.show(error.message, "error");
+          });
+        return;
+      }
       const button = event.target.closest("button[data-agent-reply]");
       const message = button?.closest(".msg");
       if (!message || message !== log.lastElementChild || button.disabled || isBusy()) {
@@ -112,7 +134,10 @@ const Assistant = {
           <p>${esc(labels.join(" · "))}</p>
           <button type="button" class="btn btn-outline btn-sm" data-agent-reply="${esc(candidate.select_command)}"
             data-agent-label="${esc(`Select ${candidate.product_name}`)}"
-            ${candidate.stock_quantity === 0 ? "disabled" : ""}>Select</button></div>`;
+            ${candidate.stock_quantity === 0 ? "disabled" : ""}>Select</button>
+          ${candidate.stock_quantity === 0 ? `<button type="button" class="btn btn-outline btn-sm"
+            data-stock-alert="${esc(candidate.product_id)}">Notify me when in stock</button>` : ""}
+          </div>`;
       }
 
       if (candidates.length) html += "</div>";
@@ -587,14 +612,18 @@ App.page('chat', () => {
                 icon: 'fa-eraser'
             });
 
-            if (confirmed) {
-
+            if (!confirmed || busy) return;
+            busy = true;
+            sendBtn.disabled = true;
+            try {
+                await Assistant.reset("chat");
                 welcome();
-
-                Toast.show(
-                    'Chat display cleared.',
-                    'info'
-                );
+                Toast.show("Chat reset.", "info");
+            } catch (error) {
+                Toast.show(error.message, "error");
+            } finally {
+                busy = false;
+                sendBtn.disabled = false;
             }
         });
     }

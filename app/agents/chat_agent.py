@@ -3175,6 +3175,11 @@ memory.setup()
 
 chat_execution_lock = threading.RLock()
 
+
+def reset_chat_thread(customer_id: str, conversation_id: str) -> None:
+    with chat_execution_lock:
+        memory.delete_thread(f"{customer_id}:{conversation_id}")
+
 chat_graph = graph_builder.compile(
     checkpointer=memory
 )

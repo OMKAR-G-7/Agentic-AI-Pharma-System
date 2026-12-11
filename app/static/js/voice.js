@@ -1051,6 +1051,26 @@ speechStartedAt: 0,
     );
 
 
+    $('#resetVoice').addEventListener("click", async () => {
+        if (busy || !await Modal.confirm({
+            title: "Reset this voice conversation?",
+            message: "This clears voice history and pending selections for this session. Your cart and orders stay available.",
+            confirmText: "Reset",
+            danger: true,
+        }) || busy) return;
+        end();
+        busy = true;
+        try {
+            await Assistant.reset("voice");
+            await restoreVoiceHistory();
+            Toast.show("Voice conversation reset.", "info");
+        } catch (error) {
+            Toast.show(error.message, "error");
+        } finally {
+            busy = false;
+        }
+    });
+
     Assistant.bindReplies(log, () => busy, manual);
 
     // Release microphone when leaving the page

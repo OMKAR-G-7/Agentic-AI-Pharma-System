@@ -1,3 +1,5 @@
+from datetime import date
+from app.services.inventory_batch_service import available_stock_expression, is_batch_managed
 from app.workers.recovery_worker import recovery_worker_health, start_recovery_worker, stop_recovery_worker
 from fastapi import FastAPI, HTTPException, Depends, UploadFile, File, Form
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -425,17 +427,10 @@ def get_inventory():
 
     conn = get_connection()
 
-    inventory = conn.execute("""
-        SELECT
-            medicines.product_id,
-            medicines.product_name,
-            inventory.stock_quantity,
-            inventory.updated_at
-
-        FROM medicines
-
-        LEFT JOIN inventory
-        ON medicines.product_id = inventory.product_id
+    saleable_stock = available_stock_expression(conn)
+    inventory = conn.execute(f"""
+        SELECT m.product_id, m.product_name, {saleable_stock} AS stock_quantity, i.updated_at
+        FROM medicines m LEFT JOIN inventory i USING (product_id)
     """).fetchall()
 
     conn.close()
@@ -475,6 +470,10 @@ def update_inventory(
             status_code=404,
             detail="Medicine not found"
         )
+
+    if is_batch_managed(conn, product_id):
+        conn.close()
+        raise HTTPException(409, "Update inventory through the batch register for this product.")
 
     conn.execute("""
         UPDATE inventory
@@ -2758,6 +2757,18 @@ def get_customer_chat_history(
 
 
 
+@app.post("/api/chat/reset", status_code=204)
+def reset_customer_chat(
+    channel: ConversationChannel = "chat",
+    session_id: str = Depends(require_conversation_session),
+    customer_id: str = Depends(require_tracking_customer),
+):
+    from app.agents.chat_agent import reset_chat_thread
+
+    reset_chat_thread(customer_id, get_conversation_id(customer_id, session_id, channel))
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
 @app.post("/api/chat", response_model=ChatResponse)
 def chat_with_agent(
     data: ChatRequest,
@@ -3815,3 +3826,129 @@ def admin_restocking_control(data: RestockControl, admin_id: str = Depends(requi
         return set_automatic_restocking(admin_id, data.enabled)
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
+
+
+@app.get("/admin/api/backups")
+def admin_backup_history(_: str = Depends(require_admin)):
+    from app.services.managed_backup_service import list_backups
+
+    return {"backups": list_backups()}
+
+
+@app.post("/admin/api/backups", status_code=201)
+def admin_create_backup(admin_id: str = Depends(require_admin)):
+    from app.services.managed_backup_service import create_backup
+
+    try:
+        return create_backup(admin_id)
+    except (ValueError, OSError, RuntimeError, sqlite3.Error) as error:
+        raise HTTPException(503, "Could not create a verified database backup.") from error
+
+@app.get("/admin/api/worker-health")
+def admin_worker_health(_: str = Depends(require_admin)):
+    from app.services.worker_health_service import worker_health
+
+    return {"workers": worker_health()}
+
+@app.get("/admin/api/agent-traces")
+def admin_agent_traces(correlation_id: uuid.UUID | None = None, _: str = Depends(require_admin)):
+    from app.services.agent_trace_service import agent_traces
+
+    return {"spans": agent_traces(str(correlation_id) if correlation_id else None)}
+
+class InventoryBatchInput(BaseModel):
+    batch_number: str = Field(min_length=1, max_length=80)
+    expiry_date: date
+    manufactured_on: date | None = None
+    received_on: date
+    supplier_reference: str | None = Field(default=None, max_length=120)
+    quantity: int = Field(gt=0, le=1_000_000)
+
+
+class InventoryBatchReceipt(BaseModel):
+    batches: list[InventoryBatchInput] = Field(min_length=1, max_length=100)
+
+
+@app.get("/admin/api/inventory/{product_id}/batches")
+def admin_inventory_batches(
+    product_id: int, alert_days: int = 30, _: str = Depends(require_admin),
+):
+    from app.services.inventory_batch_service import list_batches
+
+    if alert_days not in {30, 60, 90}:
+        raise HTTPException(422, "Choose 30, 60, or 90 days.")
+    return {"batches": list_batches(product_id, alert_days)}
+
+
+@app.post("/admin/api/inventory/{product_id}/batches", status_code=201)
+def admin_receive_batches(product_id: int, data: InventoryBatchReceipt, admin: str = Depends(require_admin)):
+    from app.services.inventory_batch_service import receive_batches
+
+    try:
+        receive_batches(product_id, data.batches, admin)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    except sqlite3.IntegrityError as error:
+        raise HTTPException(409, "Batch number is already registered or the batch is invalid.") from error
+    return {"message": "Batch inventory recorded."}
+
+
+@app.post("/admin/api/batches/{batch_id}/quarantine")
+def admin_quarantine_batch(batch_id: int, admin: str = Depends(require_admin)):
+    from app.services.inventory_batch_service import quarantine_batch
+
+    if not quarantine_batch(batch_id, admin):
+        raise HTTPException(409, "This batch is unavailable or already quarantined.")
+    return {"message": "Batch quarantined."}
+
+
+@app.get("/admin/api/batches/{batch_id}/movements")
+def admin_batch_movements(batch_id: int, _: str = Depends(require_admin)):
+    from app.services.inventory_batch_service import batch_movements
+
+    return {"movements": batch_movements(batch_id)}
+
+@app.get("/user/api/notifications")
+def user_notifications(before: int | None = None, customer_id: str = Depends(require_tracking_customer)):
+    from app.services.notification_service import notification_inbox
+
+    return JSONResponse(notification_inbox(customer_id, before), headers={"Cache-Control": "no-store"})
+
+
+@app.post("/user/api/notifications/read")
+def user_mark_notifications_read(
+    notification_id: int | None = None, customer_id: str = Depends(require_tracking_customer),
+):
+    from app.services.notification_service import mark_inbox_read
+
+    if not mark_inbox_read(customer_id, notification_id):
+        raise HTTPException(404, "Notification not found.")
+    return {"message": "Notifications marked read."}
+
+@app.get("/user/api/stock-alerts")
+def user_stock_alerts(customer_id: str = Depends(require_tracking_customer)):
+    from app.services.stock_alert_service import list_alerts
+
+    return JSONResponse({"alerts": list_alerts(customer_id)}, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/user/api/stock-alerts/{product_id}", status_code=201)
+def user_subscribe_to_stock(product_id: int, customer_id: str = Depends(require_tracking_customer)):
+    from app.services.stock_alert_service import subscribe
+
+    try:
+        subscribe(customer_id, product_id)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    return {"message": "Stock alert saved. Check your dashboard for updates."}
+
+
+@app.patch("/user/api/stock-alerts/{alert_id}/{action}")
+def user_update_stock_alert(
+    alert_id: int, action: Literal["read", "cancel"], customer_id: str = Depends(require_tracking_customer),
+):
+    from app.services.stock_alert_service import update_alert
+
+    if not update_alert(customer_id, alert_id, action):
+        raise HTTPException(404, "Stock alert not found.")
+    return {"message": "Stock alert updated."}

@@ -422,8 +422,18 @@ def init_db():
     if "delivery_address" not in {row[1] for row in cursor.execute("PRAGMA table_info(orders)")}:
         cursor.execute("ALTER TABLE orders ADD COLUMN delivery_address TEXT")
     from app.services.recovery_service import initialize_recovery
+    from app.services.managed_backup_service import initialize_managed_backups
+    from app.services.agent_trace_service import initialize_agent_traces
+    from app.services.inventory_batch_service import initialize_batches
+    from app.services.notification_service import initialize_notification_inbox
+    from app.services.stock_alert_service import initialize_stock_alerts
 
     initialize_recovery(conn)
+    initialize_managed_backups(conn)
+    initialize_agent_traces(conn)
+    initialize_batches(conn)
+    initialize_notification_inbox(conn)
+    initialize_stock_alerts(conn)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS restocking_control (
             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),

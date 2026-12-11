@@ -91,3 +91,49 @@ async function loadRestocking(after = 0) {
 
 recoveryPanel.querySelector("[data-recovery-load]").append(dashboardButton("Refresh recovery jobs", loadRecovery));
 recoveryPanel.querySelector("[data-restock-load]").append(dashboardButton("Load restocking diagnostics", () => loadRestocking()));
+
+async function loadBackups() {
+    const {backups} = await recoveryRequest("/admin/api/backups");
+    const history = document.getElementById("backup-history");
+    history.replaceChildren();
+    for (const row of backups) {
+        const item = document.createElement("li");
+        item.textContent = `${row.filename} · ${row.created_at} UTC · ${row.removed_at ? "Expired" : row.size_bytes + " bytes"}`;
+        history.append(item);
+    }
+}
+
+recoveryPanel.querySelector("[data-backup-actions]").append(
+    dashboardButton("Show backup history", loadBackups),
+    dashboardButton("Create verified backup", async () => {
+        await recoveryRequest("/admin/api/backups", "POST");
+        await loadBackups();
+    }),
+);
+
+recoveryPanel.querySelector("[data-worker-actions]").append(dashboardButton("Refresh workers", async () => {
+    const {workers} = await recoveryRequest("/admin/api/worker-health");
+    const list = document.getElementById("worker-health");
+    list.replaceChildren();
+    for (const worker of workers) {
+        const item = document.createElement("li");
+        const heartbeat = worker.last_heartbeat ? new Date(worker.last_heartbeat * 1000).toLocaleString() : "no heartbeat";
+        item.textContent = [worker.name, worker.running ? "Running" : "Stopped", heartbeat, worker.last_error].filter(Boolean).join(" · ");
+        list.append(item);
+    }
+}));
+
+async function showTraces(correlationId) {
+    const query = correlationId ? "?correlation_id=" + encodeURIComponent(correlationId) : "";
+    const {spans} = await recoveryRequest("/admin/api/agent-traces" + query);
+    const list = document.getElementById("recent-traces");
+    list.replaceChildren();
+    for (const span of spans) {
+        const item = document.createElement("li");
+        item.textContent = `${span.agent_name} · ${span.action} · ${span.status} · ${span.duration_ms} ms · ${span.correlation_id}`;
+        if (!correlationId) item.append(dashboardButton("Inspect trace", () => showTraces(span.correlation_id)));
+        list.append(item);
+    }
+}
+
+recoveryPanel.querySelector("[data-trace-actions]").append(dashboardButton("Show recent traces", () => showTraces()));

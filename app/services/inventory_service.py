@@ -1,3 +1,4 @@
+from app.services.inventory_batch_service import available_stock_expression
 from difflib import SequenceMatcher
 import os
 import re
@@ -140,13 +141,14 @@ def check_inventory(medicine_name: str, quantity: int):
     try:
         cursor = conn.cursor()
 
-        cursor.execute("""
+        saleable_stock = available_stock_expression(conn)
+        cursor.execute(f"""
             SELECT
                 m.product_id,
                 m.product_name, m.brand_name, m.generic_name, m.strength, m.dosage_form,
                 m.package_size, m.price_inr, p.verification_source AS prescription_source,
                 COALESCE(p.prescription_required, 'UNKNOWN') AS prescription_status,
-                i.stock_quantity,
+                {saleable_stock} AS stock_quantity,
                 COALESCE(i.inventory_source, 'UNKNOWN') AS inventory_source
             FROM medicines m
             LEFT JOIN inventory i
@@ -267,11 +269,12 @@ def check_inventory_by_product_id(product_id: int, quantity: int):
     try:
         cursor = conn.cursor()
 
-        cursor.execute("""
+        saleable_stock = available_stock_expression(conn)
+        cursor.execute(f"""
             SELECT
                 m.product_id,
                 m.product_name,
-                i.stock_quantity,
+                {saleable_stock} AS stock_quantity,
                 COALESCE(i.inventory_source, 'UNKNOWN') AS inventory_source
             FROM medicines m
             LEFT JOIN inventory i

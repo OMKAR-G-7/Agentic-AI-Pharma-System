@@ -105,3 +105,12 @@ if not OLLAMA_MODEL or not 1 <= OLLAMA_TIMEOUT <= 120:
     raise ValueError("Configure an Ollama model and a timeout between 1 and 120 seconds.")
 if not 2 <= RECOVERY_INTERVAL <= 300 or not 1 <= RECOVERY_MAX_ATTEMPTS <= 10:
     raise ValueError("Recovery interval or maximum attempts is out of range.")
+
+BACKUP_DIRECTORY = Path(os.getenv("BACKUP_DIRECTORY", str(BASE_DIR / "data" / "backups")))
+BACKUP_RETENTION_DAYS = int(os.getenv("BACKUP_RETENTION_DAYS", "30"))
+if not 1 <= BACKUP_RETENTION_DAYS <= 3650:
+    raise ValueError("Backup retention must be between 1 and 3650 days.")
+
+BACKUP_INTERVAL_HOURS = int(os.getenv("BACKUP_INTERVAL_HOURS", "0"))
+if not 0 <= BACKUP_INTERVAL_HOURS <= 8760:
+    raise ValueError("Backup interval must be between 0 and 8760 hours.")
