@@ -1,3 +1,4 @@
+from app.config import OLLAMA_ENDPOINT, OLLAMA_MODEL, OLLAMA_TIMEOUT
 from typing import TypedDict
 
 from langchain_ollama import ChatOllama
@@ -70,7 +71,9 @@ from app.services.brand_recognition_service import (
 # LLM
 # ============================================================
 llm = ChatOllama(
-    model="llama3.2",
+    model=OLLAMA_MODEL,
+    base_url=OLLAMA_ENDPOINT,
+    client_kwargs={"timeout": OLLAMA_TIMEOUT},
     temperature=0,
     num_ctx=4096,
     num_thread=4,
@@ -83,7 +86,9 @@ llm = ChatOllama(
 # ============================================================
 
 intent_llm = ChatOllama(
-    model="llama3.2",
+    model=OLLAMA_MODEL,
+    base_url=OLLAMA_ENDPOINT,
+    client_kwargs={"timeout": OLLAMA_TIMEOUT},
     temperature=0,
     num_ctx=4096,
     num_thread=4,
@@ -93,13 +98,27 @@ intent_llm = ChatOllama(
 
 
 order_llm = ChatOllama(
-    model="llama3.2",
+    model=OLLAMA_MODEL,
+    base_url=OLLAMA_ENDPOINT,
+    client_kwargs={"timeout": OLLAMA_TIMEOUT},
     temperature=0,
     num_ctx=4096,
     num_thread=4,
     keep_alive="5m",
     num_predict=384
 ).with_structured_output(OrderExtraction)
+
+
+def invoke_chat_model(model, messages):
+    from app.services.recovery_service import ollama_circuit_open
+
+    try:
+        unavailable = ollama_circuit_open()
+    except sqlite3.Error:
+        unavailable = False
+    if unavailable:
+        raise ConnectionError("Ollama recovery is pending.")
+    return model.invoke(messages)
 
 
 # ============================================================
@@ -441,7 +460,7 @@ def classify_intent(state: ChatState):
             )
         }
 
-    result = intent_llm.invoke([
+    result = invoke_chat_model(intent_llm, [
         SystemMessage(
             content=INTENT_SYSTEM_PROMPT
         ),
@@ -745,7 +764,7 @@ def order_handler(
         # Previous assistant messages are deliberately
         # excluded from new order extraction.
 
-        result = order_llm.invoke(
+        result = invoke_chat_model(order_llm,
             [
                 SystemMessage(
                     content=ORDER_SYSTEM_PROMPT

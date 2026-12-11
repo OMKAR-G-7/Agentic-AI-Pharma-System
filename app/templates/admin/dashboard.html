@@ -72,6 +72,10 @@
             Staff registration
         </button>
 
+        <button class="nav-item" data-section="recovery-panel">
+            <i class="fa-solid fa-shield-halved"></i>
+            Recovery and restocking
+        </button>
     </nav>
 
     <button id="logout-button" class="logout-button">
@@ -1141,6 +1145,18 @@
   <ul id="pharmacist-registrations"></ul>
 </section>
 <script src="/static/js/staff-review.js" defer></script>
+<section id="recovery-panel" class="dashboard-section" hidden>
+  <h2>Recovery and restocking</h2>
+  <p id="recovery-message" role="status"></p>
+  <h3>Recovery jobs</h3>
+  <div data-recovery-load></div>
+  <div id="recovery-report"></div>
+  <h3>Restocking diagnostics</h3>
+  <div data-restock-load></div>
+  <div id="restock-diagnostics"></div>
+  <div id="restock-diagnostics-next"></div>
+</section>
+<script src="/static/js/admin-recovery.js" defer></script>
 </main>
 
 <!-- ==========================================

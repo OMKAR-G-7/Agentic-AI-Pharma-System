@@ -421,6 +421,17 @@ def init_db():
         cart_id INTEGER PRIMARY KEY REFERENCES carts(cart_id), customer_id TEXT NOT NULL REFERENCES customers(customer_id), address TEXT NOT NULL)""")
     if "delivery_address" not in {row[1] for row in cursor.execute("PRAGMA table_info(orders)")}:
         cursor.execute("ALTER TABLE orders ADD COLUMN delivery_address TEXT")
+    from app.services.recovery_service import initialize_recovery
+
+    initialize_recovery(conn)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS restocking_control (
+            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+            enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+            changed_by TEXT NOT NULL REFERENCES customers(customer_id),
+            changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
     conn.commit()
 
     conn.close()

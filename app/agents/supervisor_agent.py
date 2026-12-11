@@ -1218,11 +1218,16 @@ class SupervisorAgent:
                 httpx.TimeoutException,
                 ConnectionError,
                 ResponseError
-            ):
+            ) as failure:
 
-                logger.exception(
-                    "AI processing service unavailable"
-                )
+                from app.services.recovery_service import report_ollama_unavailable
+
+                try:
+                    if getattr(failure, "status_code", None) not in {400, 422}:
+                        report_ollama_unavailable()
+                except Exception as error:
+                    logger.warning("Could not record AI recovery job (%s)", type(error).__name__)
+                logger.warning("AI processing service unavailable")
 
                 response_text = (
                     "The AI processing service is "

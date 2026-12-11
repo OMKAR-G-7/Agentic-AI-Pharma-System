@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parents[1]
@@ -89,3 +90,18 @@ if AUTO_RESTOCK_ENABLED and not INVENTORY_WORKER_ENABLED:
     raise ValueError(
         "Automatic restocking requires the inventory worker."
     )
+# Bounded connectivity and recovery
+OLLAMA_ENDPOINT = os.getenv("OLLAMA_ENDPOINT", "http://127.0.0.1:11434").rstrip("/")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2").strip()
+OLLAMA_TIMEOUT = float(os.getenv("OLLAMA_TIMEOUT", "25"))
+RECOVERY_INTERVAL = int(os.getenv("RECOVERY_INTERVAL", "15"))
+RECOVERY_MAX_ATTEMPTS = int(os.getenv("RECOVERY_MAX_ATTEMPTS", "3"))
+
+_ollama_url = urlsplit(OLLAMA_ENDPOINT)
+if (_ollama_url.scheme not in {"http", "https"} or not _ollama_url.hostname
+        or _ollama_url.username or _ollama_url.password or _ollama_url.query or _ollama_url.fragment):
+    raise ValueError("OLLAMA_ENDPOINT must be an HTTP(S) service URL without credentials.")
+if not OLLAMA_MODEL or not 1 <= OLLAMA_TIMEOUT <= 120:
+    raise ValueError("Configure an Ollama model and a timeout between 1 and 120 seconds.")
+if not 2 <= RECOVERY_INTERVAL <= 300 or not 1 <= RECOVERY_MAX_ATTEMPTS <= 10:
+    raise ValueError("Recovery interval or maximum attempts is out of range.")

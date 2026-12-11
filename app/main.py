@@ -1,3 +1,4 @@
+from app.workers.recovery_worker import recovery_worker_health, start_recovery_worker, stop_recovery_worker
 from fastapi import FastAPI, HTTPException, Depends, UploadFile, File, Form
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -226,6 +227,18 @@ async def protect_staff_validation_input(request: Request, error: RequestValidat
     return await request_validation_exception_handler(request, error)
 
 
+@app.middleware("http")
+async def reject_cross_origin_writes(request: Request, call_next):
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        origin = request.headers.get("origin")
+        expected_origin = f"{request.url.scheme}://{request.url.netloc}"
+        if request.headers.get("sec-fetch-site") == "cross-site" or (
+            origin is not None and origin != expected_origin
+        ):
+            return JSONResponse({"detail": "Cross-origin request denied."}, status_code=403)
+    return await call_next(request)
+
+
 app.add_middleware(
     SessionMiddleware,
     secret_key=os.environ["SESSION_SECRET"],
@@ -316,9 +329,11 @@ def startup():
     start_notification_worker()
     start_reminder_worker()
     start_inventory_worker()
+    start_recovery_worker()
 
 @app.on_event("shutdown")
 def shutdown_refund_worker():
+    stop_recovery_worker()
     stop_fulfillment_worker()
     stop_refund_worker()
     stop_order_management_worker()
@@ -3752,3 +3767,51 @@ def dismiss_customer_refill_reminder(
     }
 
 app.router.routes.extend(staff_router.routes)
+
+
+@app.get("/admin/api/recovery")
+def admin_recovery_overview(_: str = Depends(require_admin)):
+    from app.services.recovery_service import recovery_overview
+
+    return {**recovery_overview(), "worker": recovery_worker_health()}
+
+
+@app.get("/admin/api/recovery/{job_id}/history")
+def admin_recovery_history(job_id: int, _: str = Depends(require_admin)):
+    from app.services.recovery_service import job_history
+
+    return {"events": job_history(job_id)}
+
+
+@app.post("/admin/api/recovery/{job_id}/{action}")
+def admin_recovery_action(
+    job_id: int,
+    action: Literal["retry", "cancel", "acknowledge"],
+    _: str = Depends(require_admin),
+):
+    from app.services.recovery_service import update_job
+
+    if not update_job(job_id, action):
+        raise HTTPException(409, "This recovery action is unavailable in the current state.")
+    return {"message": "Recovery job updated."}
+
+
+class RestockControl(BaseModel):
+    enabled: bool
+
+
+@app.get("/admin/api/restocking-diagnostics")
+def admin_restocking_diagnostics(after: int = 0, _: str = Depends(require_admin)):
+    from app.services.restocking_service import restocking_diagnostics
+
+    return restocking_diagnostics(after=after)
+
+
+@app.put("/admin/api/restocking-control")
+def admin_restocking_control(data: RestockControl, admin_id: str = Depends(require_admin)):
+    from app.services.restocking_service import set_automatic_restocking
+
+    try:
+        return set_automatic_restocking(admin_id, data.enabled)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
