@@ -67,6 +67,11 @@
             Prescriptions
         </button>
 
+        <button class="nav-item" data-section="staff-registration">
+            <i class="fa-solid fa-user-shield"></i>
+            Staff registration
+        </button>
+
     </nav>
 
     <button id="logout-button" class="logout-button">
@@ -1120,6 +1125,22 @@
 
     </section>
 
+
+<section id="staff-registration" class="dashboard-section" aria-labelledby="staff-registration-heading" hidden>
+  <h2 id="staff-registration-heading">Staff registration</h2>
+  <form id="admin-invitation">
+    <label for="admin-invitation-email">Invite an administrator by email</label>
+    <input id="admin-invitation-email" name="email" type="email" required>
+    <button type="submit" class="btn btn-outline btn-sm">Create invitation</button>
+    <label for="admin-invitation-code">Invitation code</label>
+    <input id="admin-invitation-code" type="text" readonly>
+  </form>
+  <h3>Pharmacist registrations</h3>
+  <button id="load-staff-registrations" type="button" class="btn btn-outline btn-sm">Load registrations</button>
+  <p id="staff-review-message" role="status"></p>
+  <ul id="pharmacist-registrations"></ul>
+</section>
+<script src="/static/js/staff-review.js" defer></script>
 </main>
 
 <!-- ==========================================

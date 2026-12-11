@@ -16,7 +16,7 @@ async function apiRequest(url, options = {}) {
     });
 
     if (response.status === 401) {
-        window.location.href = "/user/login";
+        window.location.href = "/pharmacist/login";
         throw new Error("Session expired.");
     }
 
@@ -395,7 +395,7 @@ $("logout-button").addEventListener("click", async () => {
             method: "POST"
         });
 
-        window.location.replace("/user/login");
+        window.location.replace("/pharmacist/login");
 
     } catch (error) {
 

@@ -206,6 +206,35 @@ def init_db():
             ADD COLUMN role TEXT NOT NULL DEFAULT 'CUSTOMER'
         """)
 
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS staff_registrations (
+            customer_id TEXT PRIMARY KEY REFERENCES customers(customer_id),
+            username TEXT UNIQUE COLLATE NOCASE,
+            licence_number TEXT UNIQUE COLLATE NOCASE,
+            qualification TEXT,
+            status TEXT NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'DEACTIVATED')),
+            reviewed_by TEXT REFERENCES customers(customer_id),
+            reviewed_at TEXT
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS admin_invitations (
+            token_hash TEXT PRIMARY KEY,
+            email TEXT NOT NULL,
+            created_by TEXT NOT NULL REFERENCES customers(customer_id),
+            expires_at TEXT NOT NULL,
+            used_at TEXT
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS staff_sessions (
+            token_hash TEXT PRIMARY KEY,
+            customer_id TEXT NOT NULL REFERENCES customers(customer_id),
+            expires_at TEXT NOT NULL
+        )
+    """)
+
     # Initialize the non-login order management identity.
     cursor.execute("""
         INSERT INTO customers (
@@ -278,6 +307,7 @@ def init_db():
         "country": "TEXT DEFAULT 'IN'",
         "is_active": "INTEGER NOT NULL DEFAULT 1",
         "price_source": "TEXT DEFAULT 'UNVERIFIED'",
+        "price_inr": "REAL",
         "price_verified_at": "TIMESTAMP"
     }
 

@@ -1,4 +1,7 @@
 from fastapi import FastAPI, HTTPException, Depends, UploadFile, File, Form
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from pathlib import Path
 import uuid
@@ -45,6 +48,7 @@ import os
 from starlette.middleware.sessions import SessionMiddleware
 from app.schemas.customer import CustomerLogin
 from app.services.auth_service import authenticate_customer, get_customer_role
+from app.staff import require_staff, revoke_staff_session, router as staff_router, start_staff_session
 from fastapi.responses import RedirectResponse
 from app.database.db import get_connection
 from app.services.checkout_validation_service import validate_checkout
@@ -212,11 +216,21 @@ app = FastAPI(
     version="1.0.0"
 )
 
+@app.exception_handler(RequestValidationError)
+async def protect_staff_validation_input(request: Request, error: RequestValidationError):
+    if request.url.path.startswith(("/admin/", "/pharmacist/")) or request.url.path == "/auth/login":
+        return JSONResponse(status_code=422, content={"detail": [
+            {"loc": item["loc"], "msg": item["msg"], "type": item["type"]}
+            for item in error.errors()
+        ]})
+    return await request_validation_exception_handler(request, error)
+
+
 app.add_middleware(
     SessionMiddleware,
     secret_key=os.environ["SESSION_SECRET"],
     same_site="lax",
-    https_only=False  #False for local development; set to True in production with HTTPS
+    https_only=os.getenv("SESSION_HTTPS_ONLY", "false").lower() == "true"
 )
 
 
@@ -278,24 +292,8 @@ PRESCRIPTION_STORAGE.mkdir(parents=True, exist_ok=True)
 MAX_PRESCRIPTION_SIZE = 5 * 1024 * 1024
 
 def require_pharmacist(request: Request):
+    return require_staff(request, "PHARMACIST")
 
-    customer_id = request.session.get("customer_id")
-
-    if not customer_id:
-        raise HTTPException(
-            status_code=401,
-            detail="Authentication required."
-        )
-
-    role = get_customer_role(customer_id)
-
-    if role != "PHARMACIST":
-        raise HTTPException(
-            status_code=403,
-            detail="Pharmacist authorization required."
-        )
-
-    return customer_id
 
 app.mount(
     "/static",
@@ -442,8 +440,10 @@ class InventoryUpdate(BaseModel):
 @app.put("/inventory/{product_id}")
 def update_inventory(
     product_id: int,
-    request: InventoryUpdate
+    request: InventoryUpdate,
+    http_request: Request
 ):
+    require_admin(http_request)
 
     conn = get_connection()
 
@@ -488,7 +488,8 @@ def update_inventory(
 # ==========================================
 
 @app.get("/customers/{patient_id}/history")
-def customer_history(patient_id: str):
+def customer_history(patient_id: str, request: Request):
+    require_admin(request)
 
     conn = get_connection()
 
@@ -515,7 +516,8 @@ def customer_history(patient_id: str):
 # ==========================================
 
 @app.get("/customers")
-def get_customers():
+def get_customers(request: Request):
+    require_admin(request)
 
     conn = get_connection()
 
@@ -1933,10 +1935,17 @@ def customer_login(data: CustomerLogin, request: Request):
             detail="Invalid email or password."
         )
 
-    request.session.clear()
-    request.session["customer_id"] = customer["customer_id"]
-    request.session["role"] = customer["role"]
-    request.session["conversation_session_id"] = create_conversation_session()
+    if get_customer_role(customer["customer_id"]) != customer["role"]:
+        raise HTTPException(403, "This registration is awaiting approval or has been disabled.")
+
+    if customer["role"] in {"ADMIN", "PHARMACIST"}:
+        start_staff_session(request, customer)
+    else:
+        revoke_staff_session(request)
+        request.session.clear()
+        request.session["customer_id"] = customer["customer_id"]
+        request.session["role"] = customer["role"]
+        request.session["conversation_session_id"] = create_conversation_session()
 
     return {
         "message": "Login successful",
@@ -1946,6 +1955,7 @@ def customer_login(data: CustomerLogin, request: Request):
 
 @app.post("/auth/logout")
 def customer_logout(request: Request):
+    revoke_staff_session(request)
     request.session.clear()
 
     return {
@@ -1987,6 +1997,7 @@ def user_dashboard(request: Request):
             status_code=303
         )
 
+    conn = get_connection()
     try:
         cursor = conn.cursor()
 
@@ -2017,6 +2028,9 @@ def user_dashboard(request: Request):
 
 @app.get("/auth/me")
 def get_current_customer(request: Request):
+    role = request.session.get("role")
+    if role in {"ADMIN", "PHARMACIST"}:
+        require_staff(request, role)
     customer_id = request.session.get("customer_id")
 
     if not customer_id:
@@ -2857,7 +2871,7 @@ def pharmacist_dashboard(request: Request):
 
     if not customer_id:
         return RedirectResponse(
-            url="/user/login",
+            url="/pharmacist/login",
             status_code=303
         )
 
@@ -2960,26 +2974,7 @@ def pharmacist_prescription_document(
 # ==========================================
 
 def require_admin(request: Request):
-
-    customer_id = request.session.get("customer_id")
-
-    if not customer_id:
-
-        raise HTTPException(
-            status_code=401,
-            detail="Authentication required."
-        )
-
-    role = get_customer_role(customer_id)
-
-    if role != "ADMIN":
-
-        raise HTTPException(
-            status_code=403,
-            detail="Administrator authorization required."
-        )
-
-    return customer_id
+    return require_staff(request, "ADMIN")
 
 
 @app.get("/admin/dashboard", response_class=HTMLResponse)
@@ -2988,7 +2983,7 @@ def admin_dashboard(request: Request):
     if not request.session.get("customer_id"):
 
         return RedirectResponse(
-            url="/user/login",
+            url="/admin/login",
             status_code=303
         )
 
@@ -3755,3 +3750,5 @@ def dismiss_customer_refill_reminder(
     return {
         "message": "Reminder dismissed successfully."
     }
+
+app.router.routes.extend(staff_router.routes)
