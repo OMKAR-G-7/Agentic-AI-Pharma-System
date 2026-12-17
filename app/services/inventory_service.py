@@ -3,6 +3,12 @@ from difflib import SequenceMatcher
 import os
 import re
 import sqlite3
+import unicodedata
+
+try:
+    from rapidfuzz.fuzz import ratio as rapid_ratio
+except ImportError:
+    rapid_ratio = None
 from pathlib import Path
 
 from app.services.prescription_service import SIMULATED_POLICY_SOURCES, effective_prescription_status
@@ -26,10 +32,12 @@ STRENGTH = re.compile(r"\b(\d+(?:\.\d+)?)\s*(mcg|mg|ml|iu|g|%)(?![a-z0-9])")
 
 
 def normalize_name(name: str) -> str:
-    name = re.sub(r"(?<=[a-z])(?=\d)", " ", name.casefold())
+    name = unicodedata.normalize("NFKC", name).casefold()
+    name = re.sub(r"(?<=[a-z])(?=\d)", " ", name)
     name = re.sub(r"(?<=\d)(?=(?:mcg|mg|ml|iu|g)\b)", " ", name)
     name = re.sub(r"(?<!\d)\.|\.(?!\d)", " ", name)
-    return re.sub(r"[^a-z0-9.%]+", " ", name).strip()
+    cleaned = "".join(c if c.isalnum() or unicodedata.category(c).startswith("M") or c in ".%" else " " for c in name)
+    return " ".join(cleaned.split())
 
 
 def _canonical(name):
@@ -57,7 +65,7 @@ def _candidate(product, method, score=None):
         "match_confidence": ("HIGH" if score >= FUZZY_HIGH_SCORE else "MODERATE") if score is not None else None,
         **{key: product.get(key) for key in (
             "brand_name", "generic_name", "strength", "dosage_form", "package_size",
-            "price_inr",
+            "price_inr", "active_ingredient",
         )},
     }
 
@@ -91,7 +99,8 @@ def _resolve_product(products, aliases, medicine_name):
 
         verified = aliases_by_id.get(product["product_id"], [])
         fields = [product.get("brand_name"), product.get("generic_name")]
-        identities = {_identity(value) for value in [name, *verified, *fields] if value}
+        ingredient = product.get("active_ingredient")
+        identities = {_identity(value) for value in [name, *verified, *fields, ingredient] if value}
         if name.casefold() == medicine_name.strip().casefold():
             method = "EXACT"
         elif canonical == query:
@@ -109,8 +118,9 @@ def _resolve_product(products, aliases, medicine_name):
         else:
             comparison = [candidate for candidate in identities if len(candidate) >= 5]
             if len(identity) >= 5 and comparison:
-                score = round(100 * max(SequenceMatcher(None, identity, candidate, autojunk=False).ratio()
-                                        for candidate in comparison))
+                score = round(max(rapid_ratio(identity, candidate) if rapid_ratio else
+                                  100 * SequenceMatcher(None, identity, candidate, autojunk=False).ratio()
+                                  for candidate in comparison))
                 if score >= FUZZY_MIN_SCORE:
                     fuzzy.append(_candidate(product, "FUZZY", score))
             continue
@@ -127,12 +137,12 @@ def _resolve_product(products, aliases, medicine_name):
     return None, None, fuzzy[:MAX_CANDIDATES]
 
 
-def check_inventory(medicine_name: str, quantity: int):
+def _query_catalogue(medicine_name: str, quantity: int | None):
 
     if not medicine_name or not medicine_name.strip():
         raise ValueError("Medicine name cannot be empty.")
 
-    if quantity <= 0:
+    if quantity is not None and quantity <= 0:
         raise ValueError("Quantity must be greater than zero.")
 
     conn = sqlite3.connect(DB_PATH)
@@ -145,7 +155,7 @@ def check_inventory(medicine_name: str, quantity: int):
         cursor.execute(f"""
             SELECT
                 m.product_id,
-                m.product_name, m.brand_name, m.generic_name, m.strength, m.dosage_form,
+                m.product_name, m.brand_name, m.generic_name, m.active_ingredient, m.strength, m.dosage_form,
                 m.package_size, m.price_inr, p.verification_source AS prescription_source,
                 COALESCE(p.prescription_required, 'UNKNOWN') AS prescription_status,
                 {saleable_stock} AS stock_quantity,
@@ -174,6 +184,11 @@ def check_inventory(medicine_name: str, quantity: int):
         medicine, match_method, candidates = _resolve_product(
             products, aliases, medicine_name
         )
+
+        if quantity is None:
+            choices = [_candidate(medicine, match_method)] if medicine else candidates
+            return {"status": "MATCHED" if medicine else ("CANDIDATES" if choices else "NOT_FOUND"),
+                    "candidates": choices}
 
         if medicine is None:
 
@@ -253,6 +268,14 @@ def check_inventory(medicine_name: str, quantity: int):
 
     finally:
         conn.close()
+
+
+def check_inventory(medicine_name: str, quantity: int):
+    return _query_catalogue(medicine_name, quantity)
+
+
+def lookup_medicine(medicine_name: str):
+    return _query_catalogue(medicine_name, None)
 
 
 def check_inventory_by_product_id(product_id: int, quantity: int):
@@ -347,3 +370,17 @@ def check_inventory_by_product_id(product_id: int, quantity: int):
 
     finally:
         conn.close()
+
+def catalogue_prompt_terms():
+    """Return a small, bounded glossary from active catalogue records."""
+    from contextlib import closing
+
+    try:
+        with closing(sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            return [row[0] for row in conn.execute("""
+                SELECT DISTINCT TRIM(generic_name) FROM medicines
+                WHERE is_active = 1 AND LENGTH(TRIM(generic_name)) BETWEEN 3 AND 30
+                ORDER BY TRIM(generic_name) COLLATE NOCASE LIMIT 8
+            """) if row[0].replace(" ", "").replace("-", "").isalpha()]
+    except sqlite3.Error:
+        return []

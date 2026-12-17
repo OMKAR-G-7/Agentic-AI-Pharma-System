@@ -265,8 +265,16 @@ $("run-prescription-ocr").addEventListener("click", async event => {
             `${line.uncertain ? "[uncertain] " : ""}${line.text}`
         ).join("\n");
         $("prescription-ocr-draft").hidden = !response.lines.length;
+        const suggestions = response.lines.flatMap(line => {
+            const match = line.medicine_suggestion;
+            if (!match?.best_candidate) return [];
+            return [match.best_candidate, ...match.alternatives].map(candidate =>
+                candidate.product_name + (candidate.match_score == null ? "" : " (" + candidate.match_score + ")")
+            );
+        });
         status.textContent = response.lines.length
-            ? `OCR draft ready. ${response.lines.filter(line => line.uncertain).length} uncertain lines.`
+            ? "OCR draft ready. " + response.lines.filter(line => line.uncertain).length + " uncertain lines."
+              + (suggestions.length ? " Catalogue suggestions to verify: " + [...new Set(suggestions)].join(", ") : "")
             : "OCR found no readable lines. Use the original.";
     } catch (error) {
         if (dialog.open && selectedPrescription?.submission_id === submission) status.textContent = error.message;

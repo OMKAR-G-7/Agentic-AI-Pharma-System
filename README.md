@@ -526,3 +526,22 @@ Optional local OCR supports PNG and JPEG images for approved pharmacists. Instal
 ```
 
 The offline checkout is a standalone simulation in a temporary database. It does not use the normal Razorpay payment tables. The [advanced V5 development report](docs/v5-advanced-operations.md) documents architecture, APIs, migrations, results, and the remaining verification work.
+
+## Recognition upgrades
+
+Typed and spoken orders share the inventory catalogue resolver. The resolver keeps Unicode letters and marks, checks known aliases and active ingredients, and constrains candidates by the strength and form supplied. Fuzzy results still require product confirmation. Voice and pharmacist OCR provide separate read-only suggestions alongside the original text.
+
+Install optional accelerators with `python -m pip install -r scripts/requirements-recognition.txt`. RapidFuzz supplies the similarity scorer when installed. The built-in string comparison remains available without it. OpenCV supports selective upscaling and local contrast correction. OCR also applies embedded camera orientation when available. Clear images can go straight to Tesseract. Tesseract continues to require a locally installed executable and English language data. Word bounding boxes refer to the image sent to Tesseract, which may differ in scale or orientation from the upload. [RapidFuzz](https://github.com/rapidfuzz/RapidFuzz) · [OpenCV image processing](https://docs.opencv.org/4.4.0/d7/d4d/tutorial_py_thresholding.html)
+
+For a 4 GB CPU-only machine, start with the default multilingual Whisper `base` model. It loads locally using CPU INT8 with two compute threads and keeps a single model in memory. The `small` option also requires locally cached weights and should be evaluated separately. Set `WHISPER_PROMPT_EN`, `WHISPER_PROMPT_HI`, or `WHISPER_PROMPT_MR` to supply short vocabulary for that language. Voice retains the original transcript and returns segment times and model scores. Those scores are diagnostics, not calibrated probabilities of correct medicine identity.
+
+```bash
+python -m scripts.run_isolated_tests --match recognition_upgrade
+python -m scripts.benchmark_recognition /private/path/manifest.jsonl
+WHISPER_MODEL=small python -m scripts.benchmark_recognition /private/path/manifest.jsonl
+PRESCRIPTION_OCR_PREPROCESS=false python -m scripts.benchmark_recognition /private/path/manifest.jsonl
+```
+
+Use the same private JSONL manifest across runs. Each row supplies `mode` (`voice` or `ocr`), `file` relative to the manifest, reference `text`, `language` for voice, `media_type` for OCR, and optional expected catalogue `product_id`. The benchmark reports aggregate WER, CER, top-1 and top-3 catalogue accuracy for labelled samples, wrong-first-suggestion and clarification rates, and wall and CPU times. Use `/usr/bin/time -v` on Arch Linux for peak process RSS. Use synthetic or consented fixtures outside Git.
+
+Representative recordings and labelled prescription images are needed to measure real accuracy. Handwriting, general transliteration, document deskew and shadow removal, and separate strength and form benchmark metrics remain pending.

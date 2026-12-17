@@ -2870,13 +2870,9 @@ async def transcribe_voice(
 
     except Exception:
 
-        import traceback
+        import logging
 
-        print("\n===== WHISPER TRANSCRIPTION ERROR =====")
-
-        traceback.print_exc()
-
-        print("=======================================\n")
+        logging.getLogger(__name__).warning("Voice transcription failed")
 
         raise HTTPException(
             status_code=422,

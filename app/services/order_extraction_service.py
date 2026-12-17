@@ -1,3 +1,4 @@
+from app.services.medicine_recognition_service import normalize_spoken_strength
 import re
 
 from app.schemas.order import MedicineItem, OrderExtraction
@@ -326,7 +327,7 @@ def extract_simple_medicine_order(
         return None
 
     body = text[prefix.end():].strip()
-    body = re.sub(r"^some\s+", "", body, flags=re.IGNORECASE)
+    body = normalize_spoken_strength(re.sub(r"^some\s+", "", body, flags=re.IGNORECASE))
 
         # Normalize spoken strength units.
     body = re.sub(
