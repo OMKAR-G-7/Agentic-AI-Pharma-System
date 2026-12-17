@@ -31,7 +31,17 @@ INVOICE_DIR = BASE_DIR / "data" / "invoices"
 INVOICE_DIR.mkdir(parents=True, exist_ok=True)
 
 
-FONT_PATH = r"C:\Windows\Fonts\arial.ttf"
+# Use a Unicode-capable font on both Windows and Linux.
+FONT_PATH = next(
+    (str(path) for path in (
+        Path(r"C:\Windows\Fonts\arial.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        Path("/usr/share/fonts/dejavu/DejaVuSans.ttf"),
+    ) if path.is_file()),
+    None,
+)
+if FONT_PATH is None:
+    raise RuntimeError("Install Arial or DejaVu Sans for invoice generation.")
 
 pdfmetrics.registerFont(
     TTFont("ArialUnicode", FONT_PATH)
