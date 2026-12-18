@@ -1,0 +1,49 @@
+name: V6 browser verification
+on:
+  push:
+    branches: [v6-system-redesign]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: v6-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install application and browser dependencies
+        run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.15.0'
+          python -m pip install -r requirements.txt -c requirements-lock.txt
+          npm --prefix "$RUNNER_TEMP/browser-tools" install --no-package-lock playwright@1.62.1
+          "$RUNNER_TEMP/browser-tools/node_modules/.bin/playwright" install --with-deps chromium
+          sudo apt-get install -y fonts-dejavu-core tesseract-ocr tesseract-ocr-eng
+      - name: Run browser workflows against disposable data
+        env:
+          PHARM_BROWSER_OCR: /usr/bin/tesseract
+          PHARM_BROWSER_REPORT: browser-results.json
+        run: |
+          set -o pipefail
+          export NODE_PATH="$RUNNER_TEMP/browser-tools/node_modules"
+          node scripts/run_browser_tests.cjs 2>&1 | tee browser.log
+      - name: Save browser results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-verification
+          path: |
+            browser.log
+            browser-results.json
+          if-no-files-found: ignore
+          retention-days: 7

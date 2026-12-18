@@ -604,7 +604,7 @@ App.page("order-history", async () => {
                     : "Your orders will appear here after checkout.",
 
                 action: `
-                    <a href="/medicines" class="btn btn-primary">
+                    <a href="/medicines-page" class="btn btn-primary">
                         Browse medicines
                     </a>
                 `

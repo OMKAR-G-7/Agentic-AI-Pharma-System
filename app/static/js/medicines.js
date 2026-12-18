@@ -24,7 +24,8 @@ const Meds = {
             throw new Error("Unable to fetch medicines.");
         }
 
-        this.medicines = await response.json();
+        const medicines = await response.json();
+        this.medicines = medicines.filter(medicine => medicine.is_active !== 0);
 
         return this.medicines;
     },
@@ -40,16 +41,33 @@ const Meds = {
     },
 
     money(price) {
+        if (price === null || price === undefined) return "Price unavailable";
         return new Intl.NumberFormat("en-IN", {
             style: "currency",
             currency: "INR",
             maximumFractionDigits: 2
-        }).format(Number(price) || 0);
+        }).format(price);
     },
 
-        cardHTML(m) {
+    availability(medicine) {
+        if (!Number.isInteger(medicine.stock_quantity)) return "unknown";
+        return medicine.stock_quantity > 0 ? "in" : "out";
+    },
 
-        const price = Number(m.price_inr ?? 0);
+    stockLabel(medicine) {
+        const labels = {in: "In stock", out: "Out of stock", unknown: "Stock unverified"};
+        const stock = labels[Meds.availability(medicine)];
+        return medicine.is_simulated_stock ? `${stock} (simulated)` : stock;
+    },
+
+    prescriptionLabel(medicine) {
+        const labels = {TRUE: "Prescription required", FALSE: "Prescription not required"};
+        return labels[medicine.prescription_status] || "Prescription policy unverified";
+    },
+
+    cardHTML(m) {
+
+        const price = m.price_inr;
 
         const isDemo = /^demo\s/i.test(
             m.product_name || ""
@@ -118,7 +136,7 @@ const Meds = {
                         <i class="fa-solid fa-shield-halved"></i>
 
                         <span>
-                            Stock and prescription checks pending
+                            ${Meds.stockLabel(m)} · ${Meds.prescriptionLabel(m)}
                         </span>
 
                     </div>
@@ -237,17 +255,14 @@ const Meds = {
                 <dt>Pack size</dt>
                 <dd>${esc(m.package_size || "Not available")}</dd>
 
-                <dt>Original price</dt>
-                <dd>€${Number(m.price || 0).toFixed(2)}</dd>
-
                 <dt>Price in INR</dt>
                 <dd>${Meds.money(m.price_inr)}</dd>
 
                 <dt>Stock</dt>
-                <dd>Not verified</dd>
+                <dd>${Meds.stockLabel(m)}</dd>
 
                 <dt>Prescription status</dt>
-                <dd>Not verified</dd>
+                <dd>${Meds.prescriptionLabel(m)}</dd>
 
             </dl>
 
@@ -258,9 +273,7 @@ const Meds = {
             </p>
 
             <p class="text-xs text-muted mt-2">
-                Product information is sourced from the
-                pharmacy database. Stock and prescription
-                status require separate verification.
+                Checkout rechecks stock and prescription eligibility.
             </p>
         `;
 
@@ -306,10 +319,8 @@ const Meds = {
                 return;
             }
 
-            subtotal.textContent = Meds.money(
-                Number(medicine.price_inr ?? 0)
-                * Number(input.value)
-            );
+            const price = medicine.price_inr;
+            subtotal.textContent = Meds.money(price == null ? null : price * Number(input.value));
         }
 
         container.addEventListener("input", event => {
@@ -466,19 +477,13 @@ App.page("medicine-search", async () => {
     const grid = $("#medGrid");
 
     const qEl = $("#q");
+    const categoryEl = $("#cat");
     const priceEl = $("#price");
+    const availabilityEl = $("#avail");
+    const prescriptionEl = $("#rxf");
     const sortEl = $("#sort");
 
     const resultCount = $("#resultCount");
-
-    // Unsupported filters: don't display misleading options.
-    ["catChips", "cat", "avail", "rxf"].forEach(id => {
-        const element = document.getElementById(id);
-
-        if (element) {
-            element.style.display = "none";
-        }
-    });
 
     grid.innerHTML = `
         <div class="text-muted">
@@ -490,6 +495,12 @@ App.page("medicine-search", async () => {
 
         await Meds.load();
         await MedicineCart.initialize();
+
+        const categories = [...new Set(Meds.all().map(medicine => medicine.category).filter(Boolean))];
+        categories.sort((a, b) => a.localeCompare(b));
+        for (const category of categories) {
+            categoryEl.add(new Option(category, category));
+        }
 
         const params = new URLSearchParams(location.search);
 
@@ -504,58 +515,31 @@ App.page("medicine-search", async () => {
             top: [2000, Infinity]
         };
 
+        const normalize = value => value.toLowerCase()
+            .replace(/(\d)\s+(mg|mcg|ml|g)\b/g, "$1$2")
+            .replace(/\s+/g, " ")
+            .trim();
+
         function render() {
+            const searchTerms = normalize(qEl.value).split(" ").filter(Boolean);
+            const medicines = Meds.all().filter(m => {
+                const searchable = normalize([
+                    m.product_name, m.pzn, m.description, m.package_size,
+                    m.generic_name, m.brand_name, m.active_ingredient, m.strength,
+                    m.dosage_form, m.category, m.manufacturer
+                ].filter(Boolean).join(" "));
 
-            const query = qEl.value.trim().toLowerCase();
-
-            let medicines = Meds.all().filter(m => {
-
-                const normalize = value => String(value ?? "")
-    .toLowerCase()
-    .replace(
-        /(\d)\s+(mg|mcg|ml|g)\b/g,
-        "$1$2"
-    )
-    .replace(/\s+/g, " ")
-    .trim();
-
-const searchable = normalize([
-    m.product_name,
-    m.pzn,
-    m.description,
-    m.package_size,
-    m.generic_name,
-    m.brand,
-    m.active_ingredient,
-    m.strength,
-    m.dosage_form,
-    m.category,
-    m.manufacturer
-].filter(Boolean).join(" "));
-
-const searchTerms = normalize(query)
-    .split(" ")
-    .filter(Boolean);
-
-if (
-    !searchTerms.every(
-        term => searchable.includes(term)
-    )
-) {
-    return false;
-}
-
-                const price = Number(m.price_inr ?? 0);
-
-                if (priceEl.value) {
-
-                    const [min, max] = ranges[priceEl.value];
-
-                    if (!(price >= min && price < max)) {
-                        return false;
-                    }
+                if (!searchTerms.every(term => searchable.includes(term))) return false;
+                if (categoryEl.value && m.category !== categoryEl.value) return false;
+                if (availabilityEl.value && Meds.availability(m) !== availabilityEl.value) return false;
+                if (prescriptionEl.value && (m.prescription_status || "UNKNOWN") !== prescriptionEl.value) {
+                    return false;
                 }
 
+                if (priceEl.value) {
+                    const [min, max] = ranges[priceEl.value];
+                    return m.price_inr != null && m.price_inr >= min && m.price_inr < max;
+                }
                 return true;
             });
 
@@ -566,10 +550,9 @@ if (
                 let comparison;
 
                 if (key === "price") {
-
-                    comparison =
-                        Number(a.price_inr ?? 0) -
-                        Number(b.price_inr ?? 0);
+                    if (a.price_inr == null) return b.price_inr == null ? 0 : 1;
+                    if (b.price_inr == null) return -1;
+                    comparison = a.price_inr - b.price_inr;
 
                 } else {
 
@@ -600,8 +583,9 @@ if (
             Util.debounce(render, 200)
         );
 
-        priceEl.addEventListener("change", render);
-        sortEl.addEventListener("change", render);
+        for (const filter of [categoryEl, priceEl, availabilityEl, prescriptionEl, sortEl]) {
+            filter.addEventListener("change", render);
+        }
 
         Meds.bindCardActions(grid);
 

@@ -24,14 +24,13 @@
     <header class="topbar" id="topbar"></header>
     <main class="content" id="main">
 
-<div class="alert alert-warning mb-2"><i class="fa-solid fa-flask"></i><div><strong>Demonstration catalogue.</strong> Products and prices are sourced from the pharmacy database. Inventory may be simulated. Availability and prescription requirements must be verified before payment. This catalogue is intended for project demonstration.</div></div>
-<div class="filter-chips mb-2" id="catChips"></div>
+<div class="alert alert-warning mb-2"><i class="fa-solid fa-flask"></i><div><strong>Demonstration catalogue.</strong> Checkout rechecks availability and prescription requirements.</div></div>
 <div class="toolbar">
   <div class="search"><i class="fa-solid fa-magnifying-glass"></i><label for="q" class="sr-only">Search by medicine name</label><input type="search" id="q" placeholder="Search medicines, brands or strengths" autocomplete="off"></div>
   <label class="sr-only" for="cat">Category</label><select id="cat"><option value="">All categories</option></select>
   <label class="sr-only" for="price">Price</label><select id="price"><option value="">Any price</option><option value="low">Under ₹500</option><option value="mid">₹500 – ₹999</option><option value="high">₹1,000 – ₹1,999</option><option value="top">₹2,000 and above</option></select>
-  <label class="sr-only" for="avail">Availability</label><select id="avail"><option value="">All availability</option><option value="in">In stock</option><option value="out">Out of stock</option></select>
-  <label class="sr-only" for="rxf">Type</label><select id="rxf"><option value="">OTC &amp; Rx</option><option value="otc">Over the counter</option><option value="rx">Prescription only</option></select>
+  <label class="sr-only" for="avail">Availability</label><select id="avail"><option value="">All availability</option><option value="in">In stock</option><option value="out">Out of stock</option><option value="unknown">Stock unverified</option></select>
+  <label class="sr-only" for="rxf">Prescription status</label><select id="rxf"><option value="">All prescription statuses</option><option value="FALSE">Prescription not required</option><option value="TRUE">Prescription required</option><option value="UNKNOWN">Policy unverified</option></select>
   <label class="sr-only" for="sort">Sort by</label><select id="sort"><option value="name-asc">Name: A to Z</option><option value="name-desc">Name: Z to A</option><option value="price-asc">Price: low to high</option><option value="price-desc">Price: high to low</option></select>
 </div>
 <p class="text-muted text-sm" id="resultCount" aria-live="polite"></p>
@@ -40,6 +39,6 @@
   </div>
 </div>
 <script src="/static/js/common.js"></script>
-<script src="/static/js/medicines.js?v=2"></script>
+<script src="/static/js/medicines.js?v=3"></script>
 </body>
 </html>
