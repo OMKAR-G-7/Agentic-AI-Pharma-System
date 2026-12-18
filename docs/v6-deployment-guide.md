@@ -41,6 +41,13 @@ aws ssm start-session --region ap-southeast-2 \
   --parameters '{"portNumber":["8766"],"localPortNumber":["8766"]}'
 ```
 
+Staging seeds the synthetic catalogue. To provision the first administrator, run the interactive setup in a private Systems Manager shell with access to the instance service account. The password prompt is hidden. Sign in with the administrator email at `/admin/login`.
+
+```bash
+cd /opt/pharmagent-v6-test/staging/active
+sudo -u pharmagent-v6 ./.venv/bin/python -m app.create_admin
+```
+
 ## State, backups and rollback
 
 `active` is the stable path used by the application and its stored document references. Each activation copies current staging state into the candidate directory. The SQLite backup API produces separate, integrity-checked copies of the application and conversation databases under `staging/backups/<attempt>`. The previous application directory and its data move to `staging/releases/<attempt>`.

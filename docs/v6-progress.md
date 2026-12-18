@@ -8,10 +8,32 @@
 
 | Task | Phase | Priority | Status | Implementation and files | Evidence and open work |
 | --- | --- | --- | --- | --- | --- |
-| V6-03 | 3 | High | Targeted checks passed | Repair four conversational fixtures, initialize missing schema, repair recovery fixtures and add isolated JSON reports. | Verify full suite and GitHub Actions. |
-| V6-04 | 4 | High | Targeted checks passed | Central versioned, transactional SQLite startup in `app/database` and `app/migrations`. | Five migration tests passed locally. Verify startup with a seeded database and staging snapshot. |
-| V6-05 | 5 | High | In verification | Add database-backed customer session expiry and revocation, login limits and shared money calculations. | Verify payment integration, concurrency and all session callers. |
-| V6-06 | 6 | High | In verification | Existing Jinja views and scripts, catalogue filters and live browser checks. | Record desktop and mobile evidence. |
-| V6-07 | 7 | High | In verification | Resolve medicine ambiguity and follow-ups through the same cart and checkout services. | Run structured Ollama and offline workflow checks independently. |
-| V6-08 | 8 | High | In progress | Existing EC2 host, staged release tooling, health, private ports and CI hook. | Apply through SSM and verify rollback, then verify any configured automated trigger. |
-| V6-09 | 9 | High | Pending | Cross-check readiness against the complete final verification matrix. | Record actual results, commit hashes and external prerequisites. |
+| V6-03 | 3 | High | Verified | Repair the six baseline failures, isolate tests and report their results. | Local, AWS and GitHub regression evidence in [V6 testing report](v6-testing-report.md). |
+| V6-04 | 4 | High | Verified | Central versioned, transactional SQLite startup in `app/database` and `app/migrations`. | Seven migration tests passed. Historical copy, staging seed, backup and restore verified. |
+| V6-05 | 5 | High | Verified with simulated payment | Add revocable customer sessions, login limits, money calculations and payment reconciliation. | Isolated replay, authorization, reconciliation and refund tests passed. |
+| V6-06 | 6 | High | Browser checks | Existing Jinja views, working catalogue filters, verified purchase history and browser workflow. | Desktop, mobile, staff approval, OCR and simulated checkout flows recorded by Playwright. |
+| V6-07 | 7 | High | Verified through payment handoff | Resolve ambiguity and follow-ups through the common cart, address and checkout services. | Separate AWS Ollama and live voice evidence. |
+| V6-08 | 8 | High | Private staging verified | Existing EC2 host, release tooling, health and CI approval checks. | AWS deployment and rollback passed. The host timer uses both GitHub workflow results. |
+| V6-09 | 9 | High | Owner review | Match evidence to the final verification matrix. | Authorized Razorpay credentials deferred by the owner. |
+
+## Verified development commits
+
+| Revision | Scope |
+| --- | --- |
+| `08b4367` | Versioned and transactional SQLite startup. |
+| `ffefeeb` | Conversation regression repairs, catalogue safeguards and separated live tests. |
+| `b160459` | Customer session revocation, payment reconciliation, integer-paise rounding and recovery. |
+| `ad838ce` | Catalogue filters, links and Playwright workflow. |
+| `4110095` | Private staging installer, readiness and initial verification documentation. |
+| `d2190f9` | Automated staging deploy guard tied to two successful GitHub checks. |
+| `7ed5fdc` | Fresh order smoke and empty regulatory evidence checks. |
+| `4381455` | Live voice probe and compact speech-strength recognition. |
+| `56ab7a3` | Customer history, prescription display and conversational checkout handoff. |
+
+At `4110095` the Cloud isolated suite reported **65 passing modules and zero failures**. GitHub Actions [50253946018](https://github.com/OMKAR-G-7/Agentic-AI-Pharma-System/actions/runs/50253946018) also passed. The first browser Actions run reached its Playwright step and failed. Local Chromium reproduced a prescription-history assertion against a product label the page did not yet display.
+
+On AWS, Ollama 0.40.24 generated a response with Llama 3.2 running on loopback. The separate live integration suite passed configured-model availability, structured intent, and structured medicine, strength and quantity extraction. Its SSM command was `7e07bed8-2b31-41f9-b9d5-c40e48258aaa`. Isolated Chromium, Tesseract English, and CPU Whisper dependencies are installed. Staging has a placeholder payment configuration. The application declines new payment attempts before calling Razorpay while that placeholder is configured.
+
+AWS accepted the first private staging release at `4110095` (SSM `831cd633-0602-46c6-a349-75e30873b6e1`). Readiness confirmed the release on loopback and the staging database held 101 synthetic items. A deliberately incompatible older release failed readiness. The deployment restored the exact previous release, and the restored database and separate backup passed integrity checks with matching row counts (SSM `c915b16c-814f-432e-8d52-c7cc17fb8078`).
+
+The owner deferred provisioning live Razorpay test credentials. Payment workflow verification continues with signed simulated callbacks and disposable records.
