@@ -1,6 +1,4 @@
-import sqlite3
-from pathlib import Path
-
+from app.database.db import get_connection
 from app.services.cart_service import get_cart
 from app.services.inventory_service import check_inventory_by_product_id
 from app.services.prescription_service import get_prescription_policy
@@ -10,14 +8,9 @@ from app.services.prescription_eligibility_service import (
     check_prescription_eligibility
 )
 
-BASE_DIR = Path(__file__).resolve().parents[2]
-DB_PATH = BASE_DIR / "data" / "pharmagent.db"
-
-
 def validate_checkout(cart_id: int, customer_id: str):
 
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = get_connection()
 
     try:
         cursor = conn.cursor()

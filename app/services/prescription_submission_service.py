@@ -1,7 +1,6 @@
-import sqlite3
 from pathlib import Path
 from datetime import date
-from app.database.db import DB_PATH
+from app.database.db import DB_PATH, get_connection
 from app.services.auth_service import get_customer_role
 from app.services.refund_service import queue_refund
 from app.services.notification_service import queue_notification
@@ -15,8 +14,7 @@ def submit_prescription(
     if not customer_id or product_id <= 0 or not file_path:
         raise ValueError("Invalid prescription submission details.")
 
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = get_connection(DB_PATH)
 
     try:
         cursor = conn.cursor()
@@ -179,8 +177,7 @@ def review_prescription(
 
         expiry = None
 
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = get_connection(DB_PATH)
 
     try:
         cursor = conn.cursor()
@@ -378,8 +375,7 @@ def get_customer_prescriptions(customer_id: str):
     if not customer_id:
         raise ValueError("Customer ID is required.")
 
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = get_connection(DB_PATH)
 
     try:
         cursor = conn.cursor()
@@ -429,8 +425,7 @@ def get_applicable_prescription(
     if not customer_id or product_id <= 0 or cart_id <= 0:
         raise ValueError("Invalid prescription lookup details.")
 
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = get_connection(DB_PATH)
 
     try:
         cursor = conn.cursor()

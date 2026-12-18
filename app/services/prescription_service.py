@@ -1,10 +1,5 @@
-import sqlite3
-from pathlib import Path
-
 from app.config import INVENTORY_MODE
-
-BASE_DIR = Path(__file__).resolve().parents[2]
-DB_PATH = BASE_DIR / "data" / "pharmagent.db"
+from app.database.db import get_connection
 
 
 SIMULATED_POLICY_SOURCES = frozenset({
@@ -24,8 +19,7 @@ def effective_prescription_status(status, source):
 
 def get_prescription_policy(product_id: int):
 
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = get_connection()
 
     try:
         cursor = conn.cursor()

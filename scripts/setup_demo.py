@@ -1,5 +1,4 @@
 import csv
-import subprocess
 import sys
 
 from pathlib import Path
@@ -16,31 +15,11 @@ sys.path.insert(0, str(BASE_DIR))
 from app.database.db import init_db, get_connection
 
 
-MIGRATIONS = [
-    "app.database.migrate_prescription_validity",
-    "app.database.migrate_order_prescriptions",
-    "app.database.migrate_prescription_usage",
-    "app.database.migrate_payment_init_audit",
-    "app.database.migrate_refunds",
-    "app.database.migrate_inventory_management",
-    "app.database.migrate_financial_management",
-    "app.database.migrate_order_management",
-    "app.database.migrate_order_automation",
-    "app.database.migrate_invoice_management",
-    "app.database.migrate_notifications",
-    "app.database.migrate_advanced_intelligence",
-    "app.database.migrate_inventory_intelligence",
-    "app.database.migrate_inventory_automation",
-    "app.database.migrate_agent_activity",
-    "app.migrations.enforce_unique_active_cart",
-    "app.migrations.enforce_payment_integrity",
-]
-
-
 REQUIRED_TABLES = {
     "medicines",
     "inventory",
     "customers",
+    "customer_sessions",
     "carts",
     "cart_items",
     "agent_cart_actions",
@@ -87,54 +66,6 @@ def create_directories():
         (DATA_DIR / name).mkdir(
             parents=True,
             exist_ok=True
-        )
-
-
-def initialize_schema():
-
-    init_db()
-
-    with closing(get_connection()) as conn:
-
-        with conn:
-
-            columns = {
-                row["name"]
-                for row in conn.execute(
-                    "PRAGMA table_info(medicines)"
-                )
-            }
-
-            if "price_inr" not in columns:
-
-                conn.execute("""
-                    ALTER TABLE medicines
-                    ADD COLUMN price_inr REAL
-                """)
-
-            if "conversion_rate" not in columns:
-
-                conn.execute("""
-                    ALTER TABLE medicines
-                    ADD COLUMN conversion_rate REAL
-                """)
-
-    print("PASS: Base database initialized")
-
-
-def apply_migrations():
-
-    for module in MIGRATIONS:
-
-        print(
-            f"\nRunning: {module}",
-            flush=True
-        )
-
-        subprocess.run(
-            [sys.executable, "-m", module],
-            cwd=BASE_DIR,
-            check=True
         )
 
 
@@ -400,9 +331,7 @@ def main():
 
     create_directories()
 
-    initialize_schema()
-
-    apply_migrations()
+    init_db()
 
     seed_catalogue()
 

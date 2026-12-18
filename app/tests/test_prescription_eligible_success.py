@@ -58,16 +58,9 @@ try:
 
     conn.commit()
 
-    original_connect = sqlite3.connect
-
-    def test_connect(database, *args, **kwargs):
-        if database == ":memory:":
-            return original_connect(database, *args, **kwargs)
-        return conn
-
     with patch(
-        "app.services.prescription_eligibility_service.sqlite3.connect",
-        side_effect=test_connect
+        "app.services.prescription_eligibility_service.get_connection",
+        return_value=conn,
     ):
         result = check_prescription_eligibility(
             customer_id="TEST_CUSTOMER",
