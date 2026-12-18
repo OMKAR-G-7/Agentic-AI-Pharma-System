@@ -1,0 +1,15 @@
+[Unit]
+Description=Validate and deploy the public PharmAgent V6 branch to private staging
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/pharmagent-v6-test/staging/bin/auto_deploy.py
+TimeoutStartSec=45min
+UMask=0077
+SyslogIdentifier=pharmagent-v6-staging-deploy
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/pharmagent-v6-test/staging

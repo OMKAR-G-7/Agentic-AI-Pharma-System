@@ -24,7 +24,7 @@ if ! getent passwd "$user" >/dev/null; then
     useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$user"
 fi
 install -d -m 0755 "$root" "$root/bin" "$root/dependencies"
-install -d -m 0700 "$root/backups"
+install -d -m 0700 "$root/backups" "$root/automatic-attempts"
 install -d -m 0711 "$root/releases"
 install -d -m 0700 -o "$user" -g "$user" "$root/dependency-cache"
 if [[ ! -d $root/source.git ]]; then
@@ -33,7 +33,7 @@ if [[ ! -d $root/source.git ]]; then
 fi
 
 install -m 0755 "$here/deploy.sh" "$here/start.sh" "$root/bin/"
-install -m 0644 "$here/copy_state.py" "$root/bin/"
+install -m 0644 "$here/copy_state.py" "$here/auto_deploy.py" "$root/bin/"
 ln -sfn -- "$python" "$root/bin/python3.14"
 ln -sfn -- "$uv" "$root/bin/uv"
 
@@ -46,5 +46,7 @@ if [[ ! -e $root/staging.env ]]; then
 fi
 chmod 0600 "$root/staging.env"
 install -m 0644 "$here/$unit" "/etc/systemd/system/$unit"
+install -m 0644 "$here/pharmagent-v6-staging-deploy.service" \
+    "$here/pharmagent-v6-staging-deploy.timer" /etc/systemd/system/
 systemctl daemon-reload
 echo 'Staging service installed. Deploy an explicit V6 revision to start it.'

@@ -23,7 +23,7 @@ revision=$1
 exec 9> "$root/deploy.lock"
 if ! flock -n 9; then
     echo 'Another staging deployment is running.' >&2
-    exit 1
+    exit 75
 fi
 
 GIT_TERMINAL_PROMPT=0 git --git-dir="$root/source.git" fetch --no-tags "$repository" "$branch"
@@ -86,6 +86,7 @@ run_staging() {
 dependency_key=$(
     cd "$candidate"
     {
+        printf '%s\n' 'cpu-wheels-v1'
         sha256sum requirements.txt requirements-lock.txt "$(realpath -e "$root/bin/python3.14")"
         "$root/bin/uv" --version
     } | sha256sum | cut -d ' ' -f 1

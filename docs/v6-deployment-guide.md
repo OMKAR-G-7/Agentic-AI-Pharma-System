@@ -55,10 +55,20 @@ For a database recovery exercise, restore a verified snapshot to a disposable co
 
 ## GitHub Actions integration
 
-After the V6 regression job passes, its staging job can call the pinned `PharmAgentV6StagingDeploy` Systems Manager document in `deploy/staging/ssm-document.json`. The staging job is gated by the repository variable `PHARMAGENT_V6_STAGING_ROLE_ARN`. Before enabling it, verify these controls for the existing, approved identity and document.
+The host-side `pharmagent-v6-staging-deploy.timer` polls the public repository about every five minutes. It requires successful completed runs of both `v6-regression.yml` and `v6-browser.yml` for the exact current `v6-system-redesign` commit. GitHub API failures leave the current staging release active. No GitHub or AWS credential is needed for this path.
+
+Enable the timer after the first private staging rollout is ready and verified. The underlying systemd service records the validation run IDs before starting an automatic deployment. A failed rollout restores the previous release, and an operator can retry the failed revision manually through Systems Manager. Pause the timer before a deliberate rollback if the branch tip should stay undeployed.
+
+```bash
+sudo systemctl enable --now pharmagent-v6-staging-deploy.timer
+sudo systemctl status pharmagent-v6-staging-deploy.timer
+sudo journalctl -u pharmagent-v6-staging-deploy.service --no-pager
+```
+
+The separate GitHub-to-AWS deployment path requires an approved OIDC role and custom Systems Manager document. Its staging job can call the pinned `PharmAgentV6StagingDeploy` document in `deploy/staging/ssm-document.json`. The job is gated by the repository variable `PHARMAGENT_V6_STAGING_ROLE_ARN`. Before enabling that path, verify these controls and pause the host-side timer.
 
 - Restrict the GitHub `pharmagent-v6-staging` environment to `v6-system-redesign`. The AWS trust policy checks the exact repository and environment subject and the `sts.amazonaws.com` audience.
 - Scope `ssm:SendCommand` to the single EC2 instance and custom document. The workflow also needs `ssm:GetCommandInvocation` to report deployment status. The fixed document only invokes the installed release script with a validated revision.
 - Publish the reviewed document as version 1 before enabling the repository variable. The workflow pins that version. Installation of revised host scripts or document versions is a separate operator action.
 
-The GitHub job uses short-lived OIDC credentials and a GitHub-hosted runner. It reports the Systems Manager command ID and final execution status; detailed service logs remain on the instance.
+The GitHub job uses short-lived OIDC credentials and a GitHub-hosted runner. It reports the Systems Manager command ID and final execution status. Detailed service logs are available on the instance.
