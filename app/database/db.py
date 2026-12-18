@@ -442,6 +442,18 @@ def init_db():
             changed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
     """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS payment_reconciliation_holds (
+            cart_id INTEGER PRIMARY KEY REFERENCES carts(cart_id),
+            order_id INTEGER NOT NULL REFERENCES orders(order_id),
+            reason TEXT NOT NULL
+        )
+    """)
     conn.commit()
-
     conn.close()
+
+    # Apply existing idempotent migrations needed by fresh installations.
+    from app.database.migrate_payment_init_audit import migrate as payment_audit
+    from app.database.migrate_prescription_validity import migrate as prescription_validity
+    payment_audit()
+    prescription_validity()
