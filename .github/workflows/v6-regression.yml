@@ -29,17 +29,28 @@ jobs:
         run: python -m compileall -q app scripts
       - name: Install dependencies
         run: |
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu 'torch==2.15.0'
           python -m pip install -r requirements.txt -c requirements-lock.txt
           python -m pip check
       - name: Isolated regression
         run: |
           set -o pipefail
-          python scripts/run_isolated_tests.py --legacy-fixtures | tee regression.log
+          python scripts/run_isolated_tests.py --legacy-fixtures --report regression.json | tee regression.log
+      - name: Catalogue rendering tests
+        run: node --test app/tests/test_catalogue_replies.cjs
       - name: Save regression output
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: regression-output
-          path: regression.log
+          path: |
+            regression.log
+            regression.json
           if-no-files-found: ignore
           retention-days: 7
+  staging:
+    needs: regression
+    if: github.ref == 'refs/heads/v6-system-redesign' && vars.PHARMAGENT_V6_STAGING_ROLE_ARN != ''
+    permissions:
+      id-token: write
+    uses: ./.github/workflows/v6-staging-deployment.yml

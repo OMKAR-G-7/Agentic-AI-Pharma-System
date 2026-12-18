@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "2.2",
+  "description": "Deploy the current validated PharmAgent V6 branch tip to private staging.",
+  "parameters": {
+    "Revision": {
+      "type": "String",
+      "description": "Full lowercase Git commit SHA",
+      "allowedPattern": "^[a-f0-9]{40}$",
+      "interpolationType": "ENV_VAR"
+    }
+  },
+  "mainSteps": [
+    {
+      "action": "aws:runShellScript",
+      "name": "DeployPrivateStaging",
+      "inputs": {
+        "timeoutSeconds": "2400",
+        "runCommand": [
+          "exec /opt/pharmagent-v6-test/staging/bin/deploy.sh \"${SSM_Revision:?Missing Revision parameter}\""
+        ]
+      }
+    }
+  ]
+}

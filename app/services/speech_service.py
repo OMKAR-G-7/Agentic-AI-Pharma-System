@@ -17,7 +17,7 @@ from time import perf_counter
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
-MODEL_DIR = BASE_DIR / "data" / "whisper_models"
+MODEL_DIR = Path(os.getenv("WHISPER_MODEL_DIR", BASE_DIR / "data" / "whisper_models"))
 
 MAX_AUDIO_SIZE = 5 * 1024 * 1024
 
