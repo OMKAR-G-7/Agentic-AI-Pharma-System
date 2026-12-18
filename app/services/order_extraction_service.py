@@ -417,9 +417,17 @@ def extract_simple_medicine_order(
             clarification_question=None
         )
 
+    # Speech transcripts sometimes join a medicine name to an explicit
+    # strength, such as "Vitamin C500mg". Preserve known brand variants above.
+    body = re.sub(
+        r"(?<=[A-Za-z])(?=\d+(?:\.\d+)?\s*(?:mcg|mg|ml|g)\b)",
+        " ",
+        body,
+        flags=re.IGNORECASE,
+    )
     pattern = re.compile(
         rf"(?:(?P<quantity>{NUMBER_PATTERN})\s+)?"
-        r"(?P<medicine>[A-Za-z][A-Za-z0-9-]*)"
+        r"(?P<medicine>[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z][A-Za-z0-9-]*)*?)"
         r"(?:\s+(?P<dosage>\d+(?:\.\d+)?\s*"
         r"(?:mcg|mg|ml|g)))?"
         r"(?:\s+(?P<unit>tablets?|capsules?|syrup|suspension|injections?|cream|ointment|drops))?",
@@ -435,6 +443,9 @@ def extract_simple_medicine_order(
     quantity = match.group("quantity")
     dosage = match.group("dosage")
     unit = match.group("unit")
+
+    if " " in medicine and not dosage:
+        return None
 
     if dosage:
         dosage = re.sub(

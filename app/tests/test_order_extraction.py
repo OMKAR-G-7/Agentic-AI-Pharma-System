@@ -1,5 +1,6 @@
 from app.services.order_extraction_service import (
     extract_explicit_order,
+    extract_simple_medicine_order,
     is_multi_item_request
 )
 
@@ -70,6 +71,21 @@ def run_tests():
     assert result.items[0].dosage == "500 mg"
 
     print("PASS: Numeric quantity and compact strength")
+
+    # Whisper can join the final letter of a multi-word medicine to the strength.
+    for transcript in (
+        "I need two vitamin C500mg tablets.",
+        "I need two Vitamin C 500 mg tablets.",
+    ):
+        result = extract_simple_medicine_order(transcript)
+        item, = result.items
+        assert (item.medicine.casefold(), item.quantity, item.dosage, item.unit) == (
+            "vitamin c", 2, "500 mg", "tablets"
+        )
+    assert extract_simple_medicine_order("I need two vitamin C tablets") is None
+    brand = extract_simple_medicine_order("I need two Dolo650mg tablets")
+    assert brand.items[0].medicine == "Dolo 650" and brand.items[0].dosage is None
+    print("PASS: Compact multi-word voice strength parsed and Dolo brand preserved")
 
     # Repeated medicine requests.
 
