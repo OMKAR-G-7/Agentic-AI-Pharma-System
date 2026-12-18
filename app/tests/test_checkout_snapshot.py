@@ -5,7 +5,9 @@ from pathlib import Path
 from contextlib import closing
 from unittest.mock import patch
 
+from app.services.cart_service import get_cart, get_checkout_snapshot
 from app.services.order_service import create_order_from_cart
+from app.services.payment_service import client as razorpay_client, create_razorpay_order
 
 from app.tests.test_order_transaction import (
     setup_database,
@@ -52,6 +54,45 @@ def assert_rejected(snapshot, expected_message):
     raise AssertionError(
         "Checkout should have been rejected."
     )
+
+
+def assert_fractional_paise_checkout(db_path):
+    setup_database(db_path)
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.execute("UPDATE medicines SET price_inr = 1.005 WHERE product_id = 100")
+        conn.execute("UPDATE cart_items SET quantity = 3 WHERE cart_id = 1")
+
+    with (
+        patch("app.services.cart_service.get_connection", side_effect=get_connection_factory(db_path)),
+        patch("app.services.order_service.get_connection", side_effect=get_connection_factory(db_path)),
+        patch("app.services.order_service.validate_payment_eligibility", return_value={
+            "payment_decision": "PAYMENT_ALLOWED",
+            "items": [{"product_id": 100, "prescription_status": "FALSE"}],
+        }),
+    ):
+        cart = get_cart(1)
+        assert cart["items"][0]["subtotal"] == 3.03
+        snapshot = get_checkout_snapshot(cart)
+        assert snapshot == {"cart_id": 1, "items": [[100, 3, "1.01"]], "total_amount": "3.03"}
+        order = checkout(snapshot)
+
+    assert order["total_amount"] == 3.03
+    assert order["items"][0]["unit_price"] == 1.01
+    with closing(sqlite3.connect(db_path)) as conn:
+        assert conn.execute("SELECT total_amount FROM orders").fetchone()[0] == 3.03
+        assert conn.execute("SELECT unit_price FROM order_items").fetchone()[0] == 1.01
+
+    receipt = f"PA-ORDER-{order['order_id']}"
+    with patch.object(razorpay_client, "order") as gateway:
+        gateway.create.return_value = {
+            "id": "order_test_fractional", "amount": 303, "currency": "INR", "status": "created",
+        }
+        payment = create_razorpay_order(order["total_amount"], receipt=receipt)
+    gateway.create.assert_called_once_with({
+        "amount": 303, "currency": "INR", "receipt": receipt, "payment_capture": 1,
+    })
+    assert payment["amount"] == 303
+    print("PASS: Cart, order ledger and Razorpay agree on fractional-paise catalogue prices")
 
 
 def run_tests():
@@ -214,6 +255,8 @@ def run_tests():
             assert inspect_database(db_path) == (1, "CHECKED_OUT")
 
             print("PASS: Duplicate checkout rejected")
+
+        assert_fractional_paise_checkout(Path(directory) / "fractional_price.db")
 
     print("\nALL CHECKOUT SNAPSHOT TESTS PASSED")
 

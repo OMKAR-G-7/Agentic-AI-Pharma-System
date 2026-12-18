@@ -10,6 +10,7 @@ from typing import Literal
 
 from app.database.db import get_connection
 from app.services.auth_service import authenticate_customer, hash_password, get_customer_role
+from app.services.customer_session_service import revoke_customer_session
 
 
 router = APIRouter()
@@ -103,6 +104,7 @@ def revoke_staff_session(request: Request) -> None:
 
 def start_staff_session(request: Request, account: dict) -> None:
     revoke_staff_session(request)
+    revoke_customer_session(request.session)
     token = token_urlsafe(32)
     with closing(get_connection()) as conn, conn:
         conn.execute("DELETE FROM staff_sessions WHERE expires_at <= CURRENT_TIMESTAMP")

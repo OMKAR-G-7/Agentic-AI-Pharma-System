@@ -7,12 +7,26 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services.customer_session_service import issue_customer_session
 
 
 def setup_test_database(path):
     conn = sqlite3.connect(path)
 
     conn.executescript("""
+        CREATE TABLE customers (
+            customer_id TEXT PRIMARY KEY,
+            role TEXT NOT NULL
+        );
+
+        CREATE TABLE customer_sessions (
+            token_hash TEXT PRIMARY KEY,
+            customer_id TEXT NOT NULL REFERENCES customers(customer_id),
+            expires_at TEXT NOT NULL
+        );
+
+        INSERT INTO customers VALUES ('CUSTOMER_1', 'CUSTOMER'), ('OTHER_CUSTOMER', 'CUSTOMER');
+
         CREATE TABLE orders (
             order_id INTEGER PRIMARY KEY,
             customer_id TEXT NOT NULL,
@@ -144,7 +158,7 @@ def run_tests():
         real_connect = sqlite3.connect
 
         def test_connect(database, *args, **kwargs):
-            if str(database) == "data/pharmagent.db":
+            if os.path.abspath(os.fspath(database)) == os.path.abspath("data/pharmagent.db"):
                 database = db_path
 
             return real_connect(database, *args, **kwargs)
@@ -170,7 +184,7 @@ def run_tests():
             def test_login(request: __import__(
                 "fastapi"
             ).Request):
-                request.session["customer_id"] = "CUSTOMER_1"
+                request.session.update(issue_customer_session("CUSTOMER_1"))
                 return {"authenticated": True}
 
             client.get("/_test/payment_login")
@@ -219,7 +233,7 @@ def run_tests():
             def other_login(request: __import__(
                 "fastapi"
             ).Request):
-                request.session["customer_id"] = "OTHER_CUSTOMER"
+                request.session.update(issue_customer_session("OTHER_CUSTOMER"))
                 return {"authenticated": True}
 
             client.get("/_test/payment_other_login")
@@ -395,7 +409,7 @@ def test_payment_transaction_rollback():
         real_connect = sqlite3.connect
 
         def test_connect(database, *args, **kwargs):
-            if str(database) == "data/pharmagent.db":
+            if os.path.abspath(os.fspath(database)) == os.path.abspath("data/pharmagent.db"):
                 database = db_path
 
             return real_connect(database, *args, **kwargs)
@@ -408,7 +422,7 @@ def test_payment_transaction_rollback():
         ):
             @app.get("/_test/rollback_login")
             def rollback_login(request: Request):
-                request.session["customer_id"] = "CUSTOMER_1"
+                request.session.update(issue_customer_session("CUSTOMER_1"))
                 return {"authenticated": True}
 
         with (

@@ -14,6 +14,7 @@ def setup_database(db_path):
         CREATE TABLE carts (
             cart_id INTEGER PRIMARY KEY,
             customer_id TEXT NOT NULL,
+            cart_name TEXT NOT NULL DEFAULT 'My Cart',
             status TEXT NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
             updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP

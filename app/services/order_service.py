@@ -1,18 +1,15 @@
-import sqlite3
-from pathlib import Path
-from app.services.checkout_validation_service import validate_checkout, validate_payment_eligibility
 from contextlib import closing
-from app.services.cart_service import get_checkout_snapshot
 
-BASE_DIR = Path(__file__).resolve().parents[2]
-DB_PATH = BASE_DIR / "data" / "pharmagent.db"
+from app.database.db import get_connection as open_connection
+from app.services.cart_service import get_checkout_snapshot
+from app.services.checkout_validation_service import validate_payment_eligibility
+from app.services.money import rupees_to_paise
+
+DB_PATH = None
 
 
 def get_connection():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+    return open_connection(DB_PATH, timeout=5)
 
 
 def create_order_from_cart(
@@ -92,27 +89,22 @@ def create_order_from_cart(
                 WHERE ci.cart_id = ?
             """, (cart_id,))
 
-            items = cursor.fetchall()
+            items = [dict(row) for row in cursor.fetchall()]
 
             if not items:
                 raise ValueError("Cannot checkout an empty cart.")
 
-            # Calculate total
-            total_amount = sum(
-                item["price"] * item["quantity"]
-                for item in items
-            )
-
-
-                        # Verify the customer-reviewed checkout snapshot.
+            total_paise = 0
+            for item in items:
+                unit_paise = rupees_to_paise(item["price"])
+                total_paise += unit_paise * item["quantity"]
+                item["price"] = unit_paise / 100
+            total_amount = total_paise / 100
 
             current_snapshot = get_checkout_snapshot({
                 "cart_id": cart_id,
-                "items": [
-                    dict(item)
-                    for item in items
-                ],
-                "total_amount": round(total_amount, 2)
+                "items": items,
+                "total_amount": total_amount
             })
 
             if current_snapshot != expected_snapshot:
@@ -270,7 +262,7 @@ def create_order_from_cart(
                 "cart_id": cart_id,
                 "order_status": "PENDING",
                 "pending_prescription_review": pending_prescription_review,
-                "total_amount": round(total_amount, 2),
+                "total_amount": total_amount,
                 "items": [
                     {
                         "product_id": item["product_id"],
@@ -285,7 +277,7 @@ def create_order_from_cart(
 
 def get_order(order_id: int):
 
-    with get_connection() as conn:
+    with closing(get_connection()) as conn:
 
         cursor = conn.cursor()
 

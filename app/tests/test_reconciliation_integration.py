@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from contextlib import closing
 
+from app.database import db
 from app.services import order_fulfillment_service as fulfillment
 from app.services import admin_order_service as admin
 
@@ -210,6 +211,63 @@ class TestReconciliationIntegration(unittest.TestCase):
                 )
 
         self.assert_status("PROCESSING")
+
+
+class TestLegacyFulfillmentAmounts(unittest.TestCase):
+    def test_valid_paise_amount_fulfills_historical_float_total(self):
+        directory = self.enterContext(TemporaryDirectory())
+        database = Path(directory) / "historical-order.db"
+        self.enterContext(patch.object(db, "DB_PATH", database))
+        self.enterContext(patch.object(fulfillment, "DB_PATH", database))
+        self.enterContext(patch.object(fulfillment, "INVENTORY_MODE", "DEMO"))
+        db.init_db()
+
+        with closing(db.get_connection()) as conn, conn:
+            conn.execute("""
+                INSERT INTO customers (customer_id, role, email, full_name, phone)
+                VALUES ('CUSTOMER_1', 'CUSTOMER', 'legacy-test@example.org', 'Legacy Test', '')
+            """)
+            conn.execute("""
+                INSERT INTO carts (cart_id, customer_id, status)
+                VALUES (1, 'CUSTOMER_1', 'CHECKED_OUT')
+            """)
+            conn.execute("""
+                INSERT INTO medicines (product_id, product_name, price_inr)
+                VALUES (100, 'DEMO Test', 0.10)
+            """)
+            conn.execute("""
+                INSERT INTO prescription_policies (product_id, prescription_required)
+                VALUES (100, 'FALSE')
+            """)
+            conn.execute("""
+                INSERT INTO inventory (product_id, stock_quantity, inventory_source)
+                VALUES (100, 10, 'SIMULATED')
+            """)
+            conn.execute("""
+                INSERT INTO orders (order_id, cart_id, customer_id, order_status, total_amount)
+                VALUES (1, 1, 'CUSTOMER_1', 'READY_FOR_FULFILLMENT', ?)
+            """, (0.10 * 3,))
+            conn.execute("""
+                INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price)
+                VALUES (1, 100, 'DEMO Test', 3, 0.10)
+            """)
+            conn.execute("""
+                INSERT INTO payment_transactions
+                    (order_id, razorpay_order_id, razorpay_payment_id, amount, payment_status)
+                VALUES (1, 'order_test_legacy', 'pay_test_legacy', 31, 'SUCCESS')
+            """)
+
+        with self.assertRaisesRegex(ValueError, "Payment amount mismatch"):
+            fulfillment.fulfill_order(1, "CUSTOMER_1")
+
+        with closing(db.get_connection()) as conn, conn:
+            self.assertEqual(conn.execute("SELECT stock_quantity FROM inventory").fetchone()[0], 10)
+            conn.execute("UPDATE payment_transactions SET amount = 30 WHERE order_id = 1")
+
+        self.assertEqual(fulfillment.fulfill_order(1, "CUSTOMER_1")["decision"], "FULFILLED")
+        self.assertEqual(fulfillment.fulfill_order(1, "CUSTOMER_1")["decision"], "ALREADY_FULFILLED")
+        with closing(db.get_connection()) as conn:
+            self.assertEqual(conn.execute("SELECT stock_quantity FROM inventory").fetchone()[0], 7)
 
 
 if __name__ == "__main__":

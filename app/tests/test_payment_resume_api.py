@@ -1,31 +1,17 @@
-import os
-import base64
-import json
 import sqlite3
 from contextlib import closing
 from unittest.mock import patch
 from uuid import uuid4
 
-from itsdangerous import TimestampSigner
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.database.db import get_connection
+from app.tests.session_fixture import customer_session_cookie
 from app.tests.test_utils import create_test_customer
 from app.services.cart_service import (
     create_cart, add_to_cart, get_cart, get_checkout_snapshot
 )
-
-
-def create_session_cookie(customer_id: str):
-    secret_key = os.getenv(
-        "SESSION_SECRET",
-        "local-development-secret-change-before-deployment"
-    )
-    encoded = base64.b64encode(
-        json.dumps({"customer_id": customer_id}).encode("utf-8")
-    )
-    return TimestampSigner(secret_key).sign(encoded).decode("utf-8")
 
 
 def run_tests():
@@ -118,7 +104,7 @@ def run_tests():
             assert_no_creation()
             print("PASS: Unauthenticated request rejected")
 
-            client.cookies.set("session", create_session_cookie(customer_id))
+            client.cookies.set("session", customer_session_cookie(customer_id))
             reset_mocks()
             inspect.side_effect = None
             inspect.return_value = recovery
@@ -146,7 +132,7 @@ def run_tests():
 
             # Actual cart ownership, independently of the body identity.
             reset_mocks()
-            client.cookies.set("session", create_session_cookie(other_customer_id))
+            client.cookies.set("session", customer_session_cookie(other_customer_id))
             response = client.post("/payments/create", json={
                 **payload, "customer_id": other_customer_id
             })
@@ -155,7 +141,7 @@ def run_tests():
             resume.assert_not_called()
             assert_no_creation()
             print("PASS: Another customer's cart is inaccessible")
-            client.cookies.set("session", create_session_cookie(customer_id))
+            client.cookies.set("session", customer_session_cookie(customer_id))
 
             for decision, label in (
                 ("MANUAL_RECONCILIATION_REQUIRED", "Reconciliation-required payment blocked"),

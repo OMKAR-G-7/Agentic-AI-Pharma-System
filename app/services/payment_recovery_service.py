@@ -1,8 +1,7 @@
-import sqlite3
-from pathlib import Path
 from contextlib import closing
-from decimal import Decimal, ROUND_HALF_UP
 
+from app.database.db import get_connection as open_connection
+from app.services.money import rupees_to_paise
 from app.services.payment_service import (
     fetch_razorpay_order,
     KEY_ID
@@ -10,16 +9,13 @@ from app.services.payment_service import (
 from app.services.payment_init_audit_service import (
     finalize_reconciled_payment_audit
 )
+from app.services.reconciliation_guard_service import ensure_no_reconciliation_hold
 
-BASE_DIR = Path(__file__).resolve().parents[2]
-DB_PATH = BASE_DIR / "data" / "pharmagent.db"
+DB_PATH = None
 
 
 def get_connection():
-    conn = sqlite3.connect(DB_PATH, timeout=15)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+    return open_connection(DB_PATH)
 
 
 def inspect_payment_recovery(cart_id: int, customer_id: str):
@@ -327,16 +323,9 @@ def resume_existing_payment(cart_id: int, customer_id: str):
                 "Payment is no longer eligible for resumption."
             )
 
+        ensure_no_reconciliation_hold(conn, order_id, cart_id)
         ensure_order_prescriptions_payable(conn, order_id)
-        expected_paise = int(
-            (
-                Decimal(str(row["total_amount"]))
-                * Decimal("100")
-            ).quantize(
-                Decimal("1"),
-                rounding=ROUND_HALF_UP
-            )
-        )
+        expected_paise = rupees_to_paise(row["total_amount"])
 
         if (
             row["amount"] != expected_paise
@@ -399,6 +388,7 @@ def resume_existing_payment(cart_id: int, customer_id: str):
 
     with closing(get_connection()) as conn:
 
+        ensure_no_reconciliation_hold(conn, order_id, cart_id)
         ensure_order_prescriptions_payable(conn, order_id)
 
     return {
@@ -497,11 +487,11 @@ def reconcile_payment_audit(
 
     # Update the audit only after successful verification.
     finalize_reconciled_payment_audit(
-    audit_id=audit_id,
-    order_id=order_id,
-    customer_id=customer_id,
-    razorpay_order_id=razorpay_order_id
-)
+        audit_id=audit_id,
+        order_id=order_id,
+        customer_id=customer_id,
+        razorpay_order_id=razorpay_order_id,
+    )
 
     return {
         "order_id": order_id,

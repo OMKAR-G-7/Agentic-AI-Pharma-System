@@ -11,7 +11,11 @@ from pathlib import Path
 import uuid
 from app.database.db import get_connection
 from app.services.database_service import initialize_database
+from app.services.catalogue_service import list_catalogue_medicines
 from contextlib import closing
+import logging
+from threading import Lock
+from time import monotonic
 from fastapi import HTTPException
 from app.schemas.cart import CartCreate, CartItemAdd, CartItemUpdate
 
@@ -36,7 +40,8 @@ from app.services.cart_service import (
 
 import sqlite3
 from app.services.payment_service import verify_payment_signature
-from app.services.payment_service import create_razorpay_order
+from app.services.payment_service import create_razorpay_order, payment_gateway_configured
+from app.services.money import rupees_to_paise
 from app.services.order_service import create_order_from_cart
 from app.schemas.customer import CustomerCreate
 from app.services.customer_service import (
@@ -47,11 +52,17 @@ from app.services.invoice_service import generate_invoice
 from fastapi import HTTPException
 from app.services.email_service import send_invoice_email
 from app.services.email_service import send_registration_email
+from app.services.email_service import smtp_enabled
 from dotenv import load_dotenv
 import os
 from starlette.middleware.sessions import SessionMiddleware
 from app.schemas.customer import CustomerLogin
 from app.services.auth_service import authenticate_customer, get_customer_role
+from app.services.customer_session_service import (
+    customer_session_is_active,
+    issue_customer_session,
+    revoke_customer_session,
+)
 from app.staff import require_staff, revoke_staff_session, router as staff_router, start_staff_session
 from fastapi.responses import RedirectResponse
 from app.database.db import get_connection
@@ -68,7 +79,6 @@ from app.services.payment_init_audit_service import (
 )
 from app.services.refund_service import queue_refund
 from app.services.checkout_validation_service import validate_payment_eligibility
-import traceback
 from app.workers.refund_worker import (
     start_refund_worker,
     stop_refund_worker
@@ -205,7 +215,6 @@ from fastapi import Response
 
 from app.services.conversation_service import (
     ConversationChannel,
-    create_conversation_session,
     get_conversation_id
 )
 
@@ -220,9 +229,40 @@ app = FastAPI(
     version="1.0.0"
 )
 
+logger = logging.getLogger(__name__)
+_login_attempts = {}
+_login_attempts_lock = Lock()
+_login_window_seconds = 60
+_login_attempt_limit = 15
+_login_paths = frozenset({"/auth/login", "/admin/auth/login", "/pharmacist/auth/login"})
+
+
+@app.middleware("http")
+async def limit_authentication_attempts(request: Request, call_next):
+    # All login entry points share a per-client budget. Only Uvicorn's trusted
+    # proxy configuration can replace the ASGI client address.
+    if request.method == "POST" and request.url.path.rstrip("/") in _login_paths:
+        now = monotonic()
+        client = request.client.host if request.client else "unknown"
+        with _login_attempts_lock:
+            for address, (expiry, _) in tuple(_login_attempts.items()):
+                if expiry <= now:
+                    del _login_attempts[address]
+            if client not in _login_attempts and len(_login_attempts) >= 4096:
+                return JSONResponse({"detail": "Sign-in is busy. Try again shortly."}, 429,
+                                    headers={"Retry-After": str(_login_window_seconds)})
+            expiry, attempts = _login_attempts.get(client, (now + _login_window_seconds, 0))
+            if attempts >= _login_attempt_limit:
+                return JSONResponse({"detail": "Too many sign-in attempts. Try again shortly."}, 429,
+                                    headers={"Retry-After": str(max(1, int(expiry - now)))})
+            _login_attempts[client] = (expiry, attempts + 1)
+    return await call_next(request)
+
+
 @app.exception_handler(RequestValidationError)
 async def protect_staff_validation_input(request: Request, error: RequestValidationError):
-    if request.url.path.startswith(("/admin/", "/pharmacist/")) or request.url.path == "/auth/login":
+    if (request.url.path.startswith(("/admin/", "/pharmacist/"))
+            or request.url.path in {"/auth/login", "/customers/register"}):
         return JSONResponse(status_code=422, content={"detail": [
             {"loc": item["loc"], "msg": item["msg"], "type": item["type"]}
             for item in error.errors()
@@ -239,6 +279,18 @@ async def reject_cross_origin_writes(request: Request, call_next):
             origin is not None and origin != expected_origin
         ):
             return JSONResponse({"detail": "Cross-origin request denied."}, status_code=403)
+    return await call_next(request)
+
+
+@app.middleware("http")
+async def validate_customer_session(request: Request, call_next):
+    session = request.session
+    if session.get("customer_id") and session.get("role") not in {"ADMIN", "PHARMACIST"}:
+        active = await run_in_threadpool(
+            customer_session_is_active, session["customer_id"], session.get("customer_token")
+        )
+        if not active:
+            session.clear()
     return await call_next(request)
 
 
@@ -346,6 +398,34 @@ def shutdown_refund_worker():
     stop_reminder_worker()
     stop_inventory_worker()
 
+
+@app.get("/health/ready", include_in_schema=False)
+def readiness():
+    from app.services.worker_health_service import worker_health
+
+    required_workers = {
+        "pharmagent-refund-worker",
+        "pharmagent-fulfillment-worker",
+        "pharmagent-invoice-worker",
+        "pharmagent-recovery-worker",
+    }
+    healthy_workers = {
+        worker["name"] for worker in worker_health()
+        if worker["running"] and worker["last_success"] and not worker["last_error"]
+    }
+    try:
+        with closing(get_connection()) as connection:
+            connection.execute("SELECT 1 FROM customers LIMIT 1").fetchone()
+        ready = required_workers <= healthy_workers
+    except sqlite3.Error:
+        ready = False
+    return JSONResponse(
+        {"status": "ready" if ready else "unavailable",
+         "version": os.getenv("PHARMAGENT_RELEASE", app.version)},
+        status_code=200 if ready else 503,
+        headers={"Cache-Control": "no-store"},
+    )
+
 # ==========================================
 # ROOT
 # ==========================================
@@ -382,16 +462,7 @@ def medicines_page(request: Request):
 
 @app.get("/medicines")
 def get_medicines():
-
-    conn = get_connection()
-
-    medicines = conn.execute("""
-        SELECT * FROM medicines
-    """).fetchall()
-
-    conn.close()
-
-    return [dict(row) for row in medicines]
+    return list_catalogue_medicines()
 
 
 # ==========================================
@@ -887,6 +958,8 @@ def create_payment(
             status_code=401,
             detail="Authentication required."
         )
+    if not payment_gateway_configured():
+        raise HTTPException(503, "Razorpay test checkout is unavailable on this instance.")
 
     conn = get_connection()
 
@@ -1178,12 +1251,10 @@ def create_payment(
             razorpay_order_id=external_razorpay_order_id
         )
 
-       # Save payment transaction atomically.
-        # The connection closes even if INSERT or COMMIT fails.
+        if payment["amount"] != rupees_to_paise(order["total_amount"]) or payment["currency"] != "INR":
+            raise ValueError("Gateway amount or currency mismatch.")
 
-        with closing(
-            sqlite3.connect("data/pharmagent.db", timeout=15)
-        ) as conn:
+        with closing(get_connection()) as conn:
 
             with conn:
                 conn.execute("""
@@ -1223,11 +1294,8 @@ def create_payment(
           # Do not reopen the cart.
           # A Razorpay order may already exist.
 
-          traceback.print_exc()
-          conn = sqlite3.connect(
-              "data/pharmagent.db",
-              timeout=15
-          )
+          logger.warning("Payment initialization requires reconciliation: %s", type(error).__name__)
+          conn = get_connection()
 
           try:
               cursor = conn.cursor()
@@ -1327,7 +1395,7 @@ def verify_payment(
             detail="Authentication required."
         )
 
-    conn = sqlite3.connect("data/pharmagent.db",timeout=15)
+    conn = get_connection()
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
 
@@ -1730,6 +1798,10 @@ def register_customer(data: CustomerCreate):
     try:
         result = create_customer(data)
 
+        if not smtp_enabled():
+            result["email_status"] = "DISABLED"
+            return result
+
         try:
             send_registration_email(
                 customer_email=str(data.email),
@@ -1740,7 +1812,7 @@ def register_customer(data: CustomerCreate):
             result["email_status"] = "SENT"
 
         except Exception as email_error:
-            print(f"Registration email failed: {email_error}")
+            logger.warning("Registration email failed: %s", type(email_error).__name__)
             result["email_status"] = "FAILED"
 
         return result
@@ -1958,10 +2030,10 @@ def customer_login(data: CustomerLogin, request: Request):
         start_staff_session(request, customer)
     else:
         revoke_staff_session(request)
+        revoke_customer_session(request.session)
+        session = issue_customer_session(customer["customer_id"])
         request.session.clear()
-        request.session["customer_id"] = customer["customer_id"]
-        request.session["role"] = customer["role"]
-        request.session["conversation_session_id"] = create_conversation_session()
+        request.session.update(session)
 
     return {
         "message": "Login successful",
@@ -1972,6 +2044,7 @@ def customer_login(data: CustomerLogin, request: Request):
 @app.post("/auth/logout")
 def customer_logout(request: Request):
     revoke_staff_session(request)
+    revoke_customer_session(request.session)
     request.session.clear()
 
     return {

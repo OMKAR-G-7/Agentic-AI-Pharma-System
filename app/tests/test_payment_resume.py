@@ -1,5 +1,6 @@
 import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -26,6 +27,12 @@ def setup_database(db_path):
                 order_status TEXT NOT NULL,
                 total_amount REAL NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE payment_reconciliation_holds (
+                cart_id INTEGER PRIMARY KEY REFERENCES carts(cart_id),
+                order_id INTEGER NOT NULL REFERENCES orders(order_id),
+                reason TEXT NOT NULL
             );
 
 
@@ -256,7 +263,45 @@ def run_tests():
                     "Cross-customer payment access was allowed."
                 )
 
-                # Reject payment resumption when local state changes
+            def add_reconciliation_hold():
+                with closing(sqlite3.connect(db_path)) as conn, conn:
+                    conn.execute("""
+                        INSERT INTO payment_reconciliation_holds (cart_id, order_id, reason)
+                        VALUES (10, 25, 'Test reconciliation hold')
+                    """)
+
+            def remove_reconciliation_hold():
+                with closing(sqlite3.connect(db_path)) as conn, conn:
+                    conn.execute("DELETE FROM payment_reconciliation_holds WHERE cart_id = 10")
+
+            def assert_reconciliation_blocked():
+                try:
+                    resume_existing_payment(cart_id=10, customer_id="CUSTOMER_1")
+                except ValueError as error:
+                    assert "reconciliation" in str(error).lower()
+                else:
+                    raise AssertionError("Payment resumed despite a reconciliation hold.")
+
+            add_reconciliation_hold()
+            with patch("app.services.payment_recovery_service.fetch_razorpay_order") as fetch:
+                assert_reconciliation_blocked()
+                fetch.assert_not_called()
+            remove_reconciliation_hold()
+
+            def hold_added_during_gateway_fetch(razorpay_order_id):
+                assert razorpay_order_id == "order_test123"
+                add_reconciliation_hold()
+                return external_order
+
+            with patch(
+                "app.services.payment_recovery_service.fetch_razorpay_order",
+                side_effect=hold_added_during_gateway_fetch,
+            ):
+                assert_reconciliation_blocked()
+            remove_reconciliation_hold()
+            print("PASS: Reconciliation holds block resumption before and after gateway verification")
+
+            # Reject payment resumption when local state changes
             # during the Razorpay API request.
 
             def simulate_payment_completed(razorpay_order_id):

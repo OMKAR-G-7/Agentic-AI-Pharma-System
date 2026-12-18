@@ -2,6 +2,8 @@ import os
 import razorpay
 from dotenv import load_dotenv
 
+from app.services.money import rupees_to_paise
+
 load_dotenv()
 
 KEY_ID = os.getenv("RAZORPAY_KEY_ID")
@@ -18,12 +20,15 @@ if not KEY_ID.startswith("rzp_test_"):
 client = razorpay.Client(auth=(KEY_ID, KEY_SECRET))
 
 
+def payment_gateway_configured():
+    return KEY_SECRET != "offline-demo-placeholder"
+
+
 def create_razorpay_order(amount_inr: float, receipt: str):
 
-    if amount_inr <= 0:
+    amount_paise = rupees_to_paise(amount_inr)
+    if amount_paise <= 0:
         raise ValueError("Payment amount must be positive.")
-
-    amount_paise = round(amount_inr * 100)
 
     order = client.order.create({
         "amount": amount_paise,

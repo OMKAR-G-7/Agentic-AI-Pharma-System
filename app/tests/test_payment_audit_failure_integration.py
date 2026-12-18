@@ -1,8 +1,5 @@
 from contextlib import closing
-import base64
-import json
 import os
-import shutil
 import sqlite3
 import tempfile
 import uuid
@@ -11,10 +8,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from itsdangerous import TimestampSigner
 
+from app.database import db
 from app.main import app
 from app.services import payment_init_audit_service
+from app.tests.session_fixture import customer_session_cookie
 
 
 # ============================================================
@@ -23,40 +21,13 @@ from app.services import payment_init_audit_service
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-REAL_DB_PATH = PROJECT_ROOT / "data" / "pharmagent.db"
+APPLICATION_DB_PATH = PROJECT_ROOT / "data" / "pharmagent.db"
 
 
-def create_authenticated_client(customer_id: str):
-    """
-    Create a FastAPI TestClient with a signed customer session.
-    """
-
+def create_authenticated_client(customer_id: str, database: Path):
     client = TestClient(app)
-
-    secret_key = os.getenv(
-        "SESSION_SECRET",
-        "local-development-secret-change-before-deployment"
-    )
-
-    session_data = base64.b64encode(
-        json.dumps({
-            "customer_id": customer_id
-        }).encode("utf-8")
-    ).decode("ascii")
-
-    signer = TimestampSigner(secret_key)
-
-    signed_session = signer.sign(
-        session_data.encode("ascii")
-    ).decode("ascii")
-
-    # Explicit cookie domain/path to match TestClient requests.
-    client.cookies.set(
-        "session",
-        signed_session,
-        path="/"
-    )
-
+    with patch.object(db, "DB_PATH", database):
+        client.cookies.set("session", customer_session_cookie(customer_id), path="/")
     return client
 
 
@@ -68,11 +39,8 @@ def create_test_database(temp_dir: str):
 
     test_db_path = Path(temp_dir) / "pharmagent_test.db"
 
-    # Copy database into temporary test directory.
-    # SQLite backup API creates a consistent snapshot.
-    with closing(sqlite3.connect(REAL_DB_PATH)) as source:
-        with closing(sqlite3.connect(test_db_path)) as destination:
-            source.backup(destination)
+    with patch.object(db, "DB_PATH", test_db_path):
+        db.init_db()
 
     return test_db_path
 
@@ -154,15 +122,19 @@ def create_test_order(db_path: Path):
 
         product_id = 1435155
 
-        # Simulated policy applies only to this temporary test database.
+        conn.execute(
+            """
+            INSERT INTO medicines (product_id, product_name, price, price_inr)
+            VALUES (?, 'DEMO Paracetamol 500 mg Tablet', 50, 50)
+            """,
+            (product_id,)
+        )
 
         conn.execute(
-            '''
-            UPDATE prescription_policies
-            SET prescription_required = 'FALSE',
-                verification_source = 'DEMO_TEST_DATA'
-            WHERE product_id = ?
-            ''',
+            """
+            INSERT INTO prescription_policies (product_id, prescription_required, verification_source)
+            VALUES (?, 'FALSE', 'DEMO_TEST_DATA')
+            """,
             (product_id,)
         )
 
@@ -220,10 +192,6 @@ def create_test_order(db_path: Path):
 
 def run_tests():
 
-    assert REAL_DB_PATH.exists(), (
-        f"Development database not found: {REAL_DB_PATH}"
-    )
-
     with tempfile.TemporaryDirectory() as temp_dir:
 
         test_db_path = create_test_database(temp_dir)
@@ -240,7 +208,7 @@ def run_tests():
         # Authentication
         # ----------------------------------------------------
 
-        client = create_authenticated_client(customer_id)
+        client = create_authenticated_client(customer_id, test_db_path)
 
         # ----------------------------------------------------
         # Simulate failure only when marking LOCAL_SAVED.
@@ -280,7 +248,7 @@ def run_tests():
             )
 
             production_path = os.path.normcase(
-                os.path.abspath(os.fspath(REAL_DB_PATH))
+                os.path.abspath(os.fspath(APPLICATION_DB_PATH))
             )
 
             if database_path == production_path:

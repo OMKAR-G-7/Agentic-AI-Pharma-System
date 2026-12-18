@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.agents.chat_agent import chat_graph
+from app.tests.session_fixture import customer_session_cookie
 from app.tests.test_utils import create_test_customer
 from app.services.cart_service import create_cart
 from app.services.confirmation_service import stamp_confirmation
@@ -33,36 +34,7 @@ def fake_state(stage=None, cart_id=None):
 def authenticated_client():
     client = TestClient(app)
 
-    # Create a signed session cookie using the application's
-    # configured SessionMiddleware.
-    from itsdangerous import TimestampSigner
-    import base64
-    import json
-    import os
-
-    secret = os.getenv(
-        "SESSION_SECRET",
-        "local-development-secret-change-before-deployment"
-    )
-
-    from app.services.conversation_service import create_conversation_session
-
-    session_data = json.dumps({
-        "customer_id": CUSTOMER_ID,
-        "role": "CUSTOMER",
-        "conversation_session_id": create_conversation_session()
-    }).encode("utf-8")
-
-    encoded = base64.b64encode(
-        session_data
-    ).decode("utf-8")
-
-    signed = TimestampSigner(secret).sign(
-        encoded.encode("utf-8")
-    ).decode("utf-8")
-
-    client.cookies.set("session", signed)
-
+    client.cookies.set("session", customer_session_cookie(CUSTOMER_ID))
     return client
 
 

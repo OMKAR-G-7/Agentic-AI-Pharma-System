@@ -8,6 +8,7 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services.customer_session_service import issue_customer_session
 
 from app.tests.test_payment_verification_integration import (
     setup_test_database,
@@ -31,7 +32,7 @@ def run_tests():
 
         def test_connect(database, *args, **kwargs):
 
-            if str(database) == "data/pharmagent.db":
+            if os.path.abspath(os.fspath(database)) == os.path.abspath("data/pharmagent.db"):
 
                 database = db_path
 
@@ -44,14 +45,14 @@ def run_tests():
         @app.get("/_test/payment_auth_owner")
         def owner_login(request: Request):
 
-            request.session["customer_id"] = "CUSTOMER_1"
+            request.session.update(issue_customer_session("CUSTOMER_1"))
 
             return {"authenticated": True}
 
         @app.get("/_test/payment_auth_other")
         def other_login(request: Request):
 
-            request.session["customer_id"] = "OTHER_CUSTOMER"
+            request.session.update(issue_customer_session("OTHER_CUSTOMER"))
 
             return {"authenticated": True}
 

@@ -11,6 +11,7 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services.customer_session_service import issue_customer_session
 
 from app.tests.test_payment_verification_integration import (
     setup_test_database,
@@ -63,7 +64,7 @@ def test_concurrent_payment_verification():
             @app.get("/_test/concurrency_login")
             def concurrency_login(request: Request):
 
-                request.session["customer_id"] = "CUSTOMER_1"
+                request.session.update(issue_customer_session("CUSTOMER_1"))
 
                 return {"authenticated": True}
 

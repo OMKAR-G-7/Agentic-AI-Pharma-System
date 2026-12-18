@@ -1,15 +1,13 @@
-import sqlite3
-from pathlib import Path
+from contextlib import closing
 
-BASE_DIR = Path(__file__).resolve().parents[2]
-DB_PATH = BASE_DIR / "data" / "pharmagent.db"
+from app.database.db import get_connection as open_connection
+from app.services.money import rupees_to_paise
+
+DB_PATH = None
 
 
 def get_connection():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+    return open_connection(DB_PATH, timeout=5)
 
 
 def validate_cart_stock(
@@ -48,7 +46,7 @@ def create_cart(
     cart_name: str = "My Cart"
 ):
 
-    with get_connection() as conn:
+    with closing(get_connection()) as conn, conn:
 
         conn.execute("BEGIN IMMEDIATE")
 
@@ -81,7 +79,7 @@ def create_cart(
 # 2. List all carts of a customer
 def get_customer_carts(customer_id: str):
 
-    with get_connection() as conn:
+    with closing(get_connection()) as conn:
         cursor = conn.cursor()
 
         cursor.execute("""
@@ -108,7 +106,7 @@ def add_to_cart(
             "Quantity must be greater than zero."
         )
 
-    with get_connection() as conn:
+    with closing(get_connection()) as conn, conn:
 
         conn.execute("BEGIN IMMEDIATE")
 
@@ -182,7 +180,7 @@ def add_to_cart(
 # 4. View cart
 def get_cart(cart_id: int):
 
-    with get_connection() as conn:
+    with closing(get_connection()) as conn:
         cursor = conn.cursor()
 
         cursor.execute("""
@@ -195,8 +193,7 @@ def get_cart(cart_id: int):
                 ci.product_id,
                 m.product_name,
                 m.price_inr AS price,
-                ci.quantity,
-                (m.price_inr * ci.quantity) AS subtotal
+                ci.quantity
 
             FROM carts c
 
@@ -215,13 +212,17 @@ def get_cart(cart_id: int):
             return None
 
         items = []
-        total = 0
+        total_paise = 0
 
         for row in rows:
 
             if row["product_id"] is not None:
                 item = dict(row)
-                total += item["subtotal"]
+                unit_paise = rupees_to_paise(item["price"])
+                subtotal_paise = unit_paise * item["quantity"]
+                item["price"] = unit_paise / 100
+                item["subtotal"] = subtotal_paise / 100
+                total_paise += subtotal_paise
                 items.append(item)
 
         return {
@@ -230,7 +231,7 @@ def get_cart(cart_id: int):
             "cart_name": rows[0]["cart_name"],
             "status": rows[0]["status"],
             "items": items,
-            "total_amount": round(total, 2)
+            "total_amount": total_paise / 100
         }
 
 
@@ -293,7 +294,7 @@ def update_cart_quantity(
             "Quantity must be greater than zero."
         )
 
-    with get_connection() as conn:
+    with closing(get_connection()) as conn, conn:
 
         conn.execute("BEGIN IMMEDIATE")
 
@@ -372,7 +373,7 @@ def remove_from_cart(
 ):
 
 
-    with get_connection() as conn:
+    with closing(get_connection()) as conn, conn:
 
         conn.execute("BEGIN IMMEDIATE")
 

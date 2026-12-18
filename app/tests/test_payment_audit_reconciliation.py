@@ -277,11 +277,50 @@ def run_tests():
 
             print("PASS: Repeated reconciliation is idempotent\n")
 
+            # A hold added after gateway verification must still block finalization.
+            with closing(get_test_connection(db_path)) as conn, conn:
+                conn.execute("""
+                    UPDATE payment_init_audit SET status = 'EXTERNAL_CREATED'
+                    WHERE audit_id = ?
+                """, (audit_id,))
+
+            resume_existing_payment = payment_recovery_service.resume_existing_payment
+
+            def add_hold_after_payment_resume(**kwargs):
+                payment = resume_existing_payment(**kwargs)
+                with closing(get_test_connection(db_path)) as conn, conn:
+                    conn.execute("""
+                        INSERT INTO payment_reconciliation_holds (cart_id, order_id, reason)
+                        VALUES (?, ?, 'Reconciliation hold added after verification')
+                    """, (cart_id, order_id))
+                return payment
+
+            with patch.object(
+                payment_recovery_service, "resume_existing_payment",
+                side_effect=add_hold_after_payment_resume,
+            ):
+                try:
+                    payment_recovery_service.reconcile_payment_audit(
+                        cart_id=cart_id, customer_id=customer_id,
+                    )
+                except ValueError as error:
+                    assert "conditions are no longer satisfied" in str(error)
+                else:
+                    raise AssertionError("Audit reconciled despite a reconciliation hold.")
+
+            assert mock_fetch.call_count == 2
+            assert get_audit_status(db_path, audit_id) == "EXTERNAL_CREATED"
+            assert get_payment_status(db_path, order_id) == "PENDING"
+            assert get_order_status(db_path, order_id) == "PENDING"
+            with closing(get_test_connection(db_path)) as conn, conn:
+                conn.execute("DELETE FROM payment_reconciliation_holds WHERE cart_id = ?", (cart_id,))
+            print("PASS: A late reconciliation hold blocks audit finalization\n")
+
             # =================================================
             # TEST 3: INVALID PAYMENT STATE
             # =================================================
 
-            print("TEST 3: Invalid payment state")
+            print("TEST: Invalid payment state")
 
             # Restore the incomplete audit state and change
             # payment status to SUCCESS.

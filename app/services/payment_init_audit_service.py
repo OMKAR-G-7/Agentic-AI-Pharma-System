@@ -1,9 +1,9 @@
-import sqlite3
-from pathlib import Path
 from contextlib import closing
 
+from app.database.db import get_connection
 
-DB_PATH = Path(__file__).resolve().parents[2] / "data" / "pharmagent.db"
+
+DB_PATH = None
 
 
 def start_payment_audit(order_id: int, customer_id: str) -> int:
@@ -12,7 +12,7 @@ def start_payment_audit(order_id: int, customer_id: str) -> int:
     Returns the audit_id.
     """
 
-    with closing(sqlite3.connect(DB_PATH, timeout=15)) as conn:
+    with closing(get_connection(DB_PATH)) as conn:
         with conn:
             cursor = conn.execute(
                 """
@@ -51,7 +51,7 @@ def update_payment_audit(
     if status not in allowed_statuses:
         raise ValueError(f"Invalid payment audit status: {status}")
 
-    with closing(sqlite3.connect(DB_PATH, timeout=15)) as conn:
+    with closing(get_connection(DB_PATH)) as conn:
         with conn:
             cursor = conn.execute(
                 """
@@ -87,9 +87,7 @@ def get_payment_audit(audit_id: int, customer_id: str):
     Retrieve one payment audit record belonging to the customer.
     """
 
-    with closing(sqlite3.connect(DB_PATH, timeout=15)) as conn:
-        conn.row_factory = sqlite3.Row
-
+    with closing(get_connection(DB_PATH)) as conn:
         row = conn.execute(
             """
             SELECT *
@@ -122,10 +120,7 @@ def finalize_reconciled_payment_audit(
     Does not mark any payment as successful.
     """
 
-    with closing(sqlite3.connect(DB_PATH, timeout=15)) as conn:
-
-        conn.execute("PRAGMA foreign_keys = ON")
-
+    with closing(get_connection(DB_PATH)) as conn:
         with conn:
 
             cursor = conn.execute(
@@ -154,6 +149,10 @@ def finalize_reconciled_payment_audit(
                         AND c.status = 'CHECKED_OUT'
                         AND p.payment_status = 'PENDING'
                         AND p.razorpay_order_id = ?
+                        AND NOT EXISTS (
+                            SELECT 1 FROM payment_reconciliation_holds h
+                            WHERE h.order_id = o.order_id OR h.cart_id = o.cart_id
+                        )
                   )
                 """,
                 (

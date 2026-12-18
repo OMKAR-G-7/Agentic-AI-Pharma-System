@@ -172,7 +172,8 @@ def review_native_failures():
         ("NotificationAgent", "notifications", "notification_id", "notification_status IN ('FAILED', 'REVIEW_REQUIRED')", "MANUAL_INTERVENTION_REQUIRED"),
         ("FulfillmentWorker", "orders", "order_id", "order_status = 'FULFILLMENT_REVIEW_REQUIRED'", "MANUAL_INTERVENTION_REQUIRED"),
         ("PaymentReconciliation", "payment_reconciliation_holds", "cart_id", "1 = 1", "PAYMENT_RECONCILIATION_REQUIRED"),
-        ("RefundWorker", "refunds", "refund_id", "refund_status = 'FAILED'", "PAYMENT_RECONCILIATION_REQUIRED"),
+        ("RefundWorker", "refunds", "refund_id", "refund_status IN ('FAILED', 'RECONCILIATION_REQUIRED')",
+         "PAYMENT_RECONCILIATION_REQUIRED"),
     )
     with closing(get_connection()) as conn, conn:
         tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_schema WHERE type = 'table'")}

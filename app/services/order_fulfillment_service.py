@@ -1,6 +1,4 @@
 from app.services.inventory_batch_service import allocate_fefo, available_stock_expression
-import sqlite3
-from pathlib import Path
 from contextlib import closing
 from decimal import Decimal
 
@@ -9,18 +7,13 @@ from app.services.prescription_usage_service import (
 )
 
 from app.config import INVENTORY_MODE
+from app.database.db import DB_PATH, get_connection
+from app.services.money import rupees_to_paise
 from app.services.notification_service import queue_notification
 
 from app.services.reconciliation_guard_service import (
     ensure_no_reconciliation_hold
 )
-
-DB_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "data"
-    / "pharmagent.db"
-)
-
 
 def fulfill_order(order_id: int, customer_id: str):
     """
@@ -35,11 +28,7 @@ def fulfill_order(order_id: int, customer_id: str):
     if order_id <= 0 or not customer_id:
         raise ValueError("Invalid order details.")
 
-    with closing(sqlite3.connect(DB_PATH, timeout=15)) as conn:
-
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
-
+    with closing(get_connection(DB_PATH)) as conn:
         with conn:
 
             conn.execute("BEGIN IMMEDIATE")
@@ -118,9 +107,7 @@ def fulfill_order(order_id: int, customer_id: str):
             if not payment["razorpay_payment_id"]:
                 raise ValueError("Payment reference is missing.")
 
-            expected_amount = (
-                Decimal(str(order["total_amount"])) * 100
-            )
+            expected_amount = rupees_to_paise(order["total_amount"])
 
             if (
                 expected_amount <= 0
@@ -171,9 +158,7 @@ def fulfill_order(order_id: int, customer_id: str):
                 for item in items
             )
 
-            if calculated_total != Decimal(
-                str(order["total_amount"])
-            ):
+            if rupees_to_paise(calculated_total) != expected_amount:
                 raise ValueError("Order total mismatch.")
 
             allowed_sources = (

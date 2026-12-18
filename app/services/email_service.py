@@ -5,6 +5,7 @@ import mimetypes
 from pathlib import Path
 from dotenv import load_dotenv
 from email.message import EmailMessage
+from html import escape
 from jinja2 import Template
 
 
@@ -12,6 +13,20 @@ load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 TEMPLATE_PATH = BASE_DIR / "app" / "templates" / "invoice_email.html"
+
+
+def smtp_enabled():
+    return os.getenv("SMTP_ENABLED", "true").strip().lower() == "true"
+
+
+def smtp_settings():
+    if not smtp_enabled():
+        raise ValueError("SMTP delivery is disabled.")
+    email = os.getenv("SMTP_EMAIL")
+    password = os.getenv("SMTP_PASSWORD")
+    if not email or not password:
+        raise ValueError("SMTP credentials are missing.")
+    return email, password, os.getenv("SMTP_SERVER", "smtp.gmail.com"), int(os.getenv("SMTP_PORT", "465"))
 
 
 def send_invoice_email(
@@ -23,13 +38,7 @@ def send_invoice_email(
     transaction_id="",
     total_amount=0
 ):
-    smtp_email = os.getenv("SMTP_EMAIL")
-    smtp_password = os.getenv("SMTP_PASSWORD")
-    smtp_server = os.getenv("SMTP_SERVER", "smtp.gmail.com")
-    smtp_port = int(os.getenv("SMTP_PORT", "465"))
-
-    if not smtp_email or not smtp_password:
-        raise ValueError("SMTP credentials are missing in .env")
+    smtp_email, smtp_password, smtp_server, smtp_port = smtp_settings()
 
     pdf_path = Path(pdf_path)
 
@@ -44,7 +53,7 @@ def send_invoice_email(
 
     # Load HTML template
     with open(TEMPLATE_PATH, "r", encoding="utf-8") as file:
-        template = Template(file.read())
+        template = Template(file.read(), autoescape=True)
 
     html_content = template.render(
         customer_name=customer_name,
@@ -97,7 +106,7 @@ PharmAgent Team
         )
 
     # Send email
-    with smtplib.SMTP_SSL(smtp_server, smtp_port) as server:
+    with smtplib.SMTP_SSL(smtp_server, smtp_port, timeout=15) as server:
         server.login(smtp_email, smtp_password)
         server.send_message(message)
 
@@ -108,7 +117,7 @@ PharmAgent Team
     }
 
 def send_registration_email(customer_email, customer_name, customer_id):
-
+    smtp_email, smtp_password, smtp_server, smtp_port = smtp_settings()
     subject = "Welcome to PharmAgent – Registration Successful"
 
     html_content = f"""
@@ -130,7 +139,7 @@ def send_registration_email(customer_email, customer_name, customer_id):
 
             <div style="padding:30px; color:#1e293b;">
 
-                <h2 style="color:#16866b;">Welcome, {customer_name}!</h2>
+                <h2 style="color:#16866b;">Welcome, {escape(customer_name)}!</h2>
 
                 <p>Your PharmAgent account has been successfully created.</p>
 
@@ -139,9 +148,9 @@ def send_registration_email(customer_email, customer_name, customer_id):
 
                     <h3>Registration Details</h3>
 
-                    <p><strong>Name:</strong> {customer_name}</p>
-                    <p><strong>Customer ID:</strong> {customer_id}</p>
-                    <p><strong>Email:</strong> {customer_email}</p>
+                    <p><strong>Name:</strong> {escape(customer_name)}</p>
+                    <p><strong>Customer ID:</strong> {escape(customer_id)}</p>
+                    <p><strong>Email:</strong> {escape(customer_email)}</p>
 
                 </div>
 
@@ -167,13 +176,9 @@ def send_registration_email(customer_email, customer_name, customer_id):
     </html>
     """
 
-    from email.message import EmailMessage
-    import os
-    import smtplib
-
     message = EmailMessage()
     message["Subject"] = subject
-    message["From"] = os.getenv("SMTP_EMAIL")
+    message["From"] = smtp_email
     message["To"] = customer_email
 
     message.set_content(
@@ -182,22 +187,13 @@ def send_registration_email(customer_email, customer_name, customer_id):
 
     message.add_alternative(html_content, subtype="html")
 
-    with smtplib.SMTP_SSL(
-        os.getenv("SMTP_SERVER", "smtp.gmail.com"),
-        int(os.getenv("SMTP_PORT", "465"))
-    ) as server:
-
-        server.login(
-            os.getenv("SMTP_EMAIL"),
-            os.getenv("SMTP_PASSWORD")
-        )
-
+    with smtplib.SMTP_SSL(smtp_server, smtp_port, timeout=15) as server:
+        server.login(smtp_email, smtp_password)
         server.send_message(message)
 
     return True
 
 
-from html import escape
 import ssl
 
 
@@ -214,19 +210,7 @@ def send_notification_email(
     attachment_path=None
 ):
 
-    smtp_email = os.getenv("SMTP_EMAIL")
-    smtp_password = os.getenv("SMTP_PASSWORD")
-    smtp_server = os.getenv(
-        "SMTP_SERVER",
-        "smtp.gmail.com"
-    )
-    smtp_port = int(os.getenv("SMTP_PORT", "465"))
-
-    if not smtp_email or not smtp_password:
-
-        raise ValueError(
-            "SMTP credentials are missing."
-        )
+    smtp_email, smtp_password, smtp_server, smtp_port = smtp_settings()
 
     safe_name = escape(str(customer_name))
     safe_subject = escape(str(subject))
