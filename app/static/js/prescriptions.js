@@ -226,6 +226,7 @@ App.page("upload-prescription", () => {
 
                 const status =
                     item.verification_status || "UNKNOWN";
+                const medicine = item.product_name || `Product #${item.product_id}`;
 
                 return `
                     <div class="rx-history-item">
@@ -237,7 +238,7 @@ App.page("upload-prescription", () => {
                             </strong>
 
                             <p class="text-sm text-muted">
-                                Product ID: ${esc(String(item.product_id))}
+                                ${esc(medicine)}
                             </p>
 
                             <p class="text-sm">

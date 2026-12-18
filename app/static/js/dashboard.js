@@ -3,7 +3,7 @@
 
    Authentication: FastAPI session cookie
    Customer data: GET /auth/me
-   Purchase history: GET /customers/{customer_id}/history
+   Purchase history: GET /user/api/purchase-history
    Carts: GET /customers/{customer_id}/carts
 
    No LocalStorage authentication or demo database dependencies.
@@ -109,7 +109,7 @@ App.page("dashboard", async () => {
                 }
 
                 location.href =
-                    "/medicines?q=" + encodeURIComponent(query);
+                    "/medicines-page?q=" + encodeURIComponent(query);
             });
         }
 
@@ -118,9 +118,7 @@ App.page("dashboard", async () => {
         let history = [];
 
         try {
-            const historyData = await apiGet(
-                `/customers/${encodeURIComponent(customerId)}/history`
-            );
+            const historyData = await apiGet("/user/api/purchase-history");
 
             history = getArray(historyData);
 
@@ -266,7 +264,7 @@ App.page("dashboard", async () => {
             recentOrders.innerHTML = Util.emptyState({
                 icon: "fa-box-open",
                 title: "No purchase history",
-                text: "Your purchase records will appear here."
+                text: "Verified purchases appear here after delivery."
             });
 
         }

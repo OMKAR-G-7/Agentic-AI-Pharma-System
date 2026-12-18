@@ -31,11 +31,10 @@
       <a href="/" class="back-home"><i class="fa-solid fa-arrow-left"></i> Back to home</a>
       <h1>Welcome back</h1>
       <p class="sub">Log in to your customer account.</p>
-      <div class="alert alert-error mb-2" id="formAlert" hidden></div>
+      <div class="alert alert-error mb-2" id="formAlert" role="status" hidden></div>
       <form id="loginForm" novalidate>
         <div class="field"><label for="email">Email address</label><div class="input-wrap"><i class="fa-solid fa-envelope"></i><input type="email" id="email" autocomplete="email" placeholder="you@example.com"></div></div>
         <div class="field"><label for="password">Password</label><div class="input-wrap"><i class="fa-solid fa-lock"></i><input type="password" id="password" autocomplete="current-password" placeholder="Your password"><button type="button" class="pw-toggle" data-toggle-password="password" aria-label="Show password"><i class="fa-solid fa-eye"></i></button></div></div>
-        <div class="field"><label class="check"><input type="checkbox" id="remember" checked> Keep me logged in on this browser</label></div>
         <button type="submit" class="btn btn-primary btn-block btn-lg"><i class="fa-solid fa-right-to-bracket"></i> Log in</button>
       </form>
       <p class="auth-foot">New here? <a href="/register">Create an account</a> · <a href="/admin/login">Admin login</a></p>
@@ -47,9 +46,9 @@ document.querySelector('[data-toggle-password="password"]')
     ?.addEventListener('click', function () {
         const input = document.getElementById('password');
 
-        input.type = input.type === 'password'
-            ? 'text'
-            : 'password';
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        this.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
     });
 </script>
 <script src="/static/js/auth.js"></script>

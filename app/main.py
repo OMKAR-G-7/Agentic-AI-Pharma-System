@@ -63,6 +63,7 @@ from app.services.customer_session_service import (
     issue_customer_session,
     revoke_customer_session,
 )
+from app.services.customer_purchase_service import get_verified_purchase_history
 from app.staff import require_staff, revoke_staff_session, router as staff_router, start_staff_session
 from fastapi.responses import RedirectResponse
 from app.database.db import get_connection
@@ -2538,6 +2539,7 @@ def customer_prescription_history(
     allowed_fields = (
         "submission_id",
         "product_id",
+        "product_name",
         "cart_id",
         "verification_status",
         "submitted_at",
@@ -3618,6 +3620,15 @@ def customer_tracking_orders(
         limit=limit,
         offset=offset
     )
+
+
+@app.get("/user/api/purchase-history")
+def customer_purchase_history(
+    response: Response,
+    customer_id: str = Depends(require_tracking_customer)
+):
+    response.headers["Cache-Control"] = "no-store"
+    return get_verified_purchase_history(customer_id)
 
 
 @app.get("/user/api/orders/{order_id}")

@@ -382,16 +382,21 @@ def get_customer_prescriptions(customer_id: str):
 
         cursor.execute("""
             SELECT
-                submission_id,
-                product_id,
-                cart_id,
-                verification_status,
-                submitted_at,
-                reviewed_at,
-                review_notes
-            FROM prescription_submissions
-            WHERE customer_id = ?
-            ORDER BY submitted_at DESC
+                submission.submission_id,
+                submission.product_id,
+                medicine.product_name,
+                submission.cart_id,
+                submission.verification_status,
+                submission.submitted_at,
+                submission.reviewed_at,
+                submission.review_notes,
+                submission.valid_until,
+                submission.authorized_quantity,
+                submission.used_quantity
+            FROM prescription_submissions AS submission
+            LEFT JOIN medicines AS medicine ON medicine.product_id = submission.product_id
+            WHERE submission.customer_id = ?
+            ORDER BY submission.submitted_at DESC, submission.submission_id DESC
         """, (customer_id,))
 
         submissions = [

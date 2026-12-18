@@ -533,6 +533,10 @@
                     aria-live="polite"
                 ></p>
 
+                <a id="payment-status-link" href="/user/orders" hidden>
+                    Check order and payment status
+                </a>
+
 
 
     <div class="payment-demo-notice">
@@ -585,7 +589,7 @@
 <script type="application/json" id="delivery-snapshot">{{ delivery_address | tojson }}</script>
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script src="/static/js/payment.js?v=4"></script>
-<script src="/static/js/checkout.js?v=12"></script>
+<script src="/static/js/checkout.js?v=13"></script>
 
 {% endif %}
 

@@ -95,6 +95,8 @@ async function createPage(browser, baseUrl, errors, viewport = { width: 1440, he
 }
 
 async function registerCustomer(page, baseUrl) {
+    const privateHistory = await page.request.get(baseUrl + "/user/api/purchase-history");
+    assert.equal(privateHistory.status(), 401);
     await go(page, baseUrl, "/");
     await page.getByRole("link", { name: /create account|get started/i }).first().click();
     await page.waitForURL("**/register");
@@ -108,6 +110,12 @@ async function registerCustomer(page, baseUrl) {
     await fill(page, { email: customerEmail, password });
     await page.getByRole("button", { name: "Log in" }).click();
     await page.waitForURL("**/user/dashboard");
+    await page.getByText("No purchase history", { exact: true }).waitFor();
+    const hero = page.getByRole("search");
+    await hero.getByRole("searchbox", { name: "Search medicines" }).fill("Testamine");
+    await hero.getByRole("button", { name: "Search", exact: true }).click();
+    await page.waitForURL("**/medicines-page?q=Testamine");
+    await page.getByRole("heading", { name: "DEMO Testamine 100 mg Tablet" }).waitFor();
 }
 
 async function catalogueAndPrescription(page, baseUrl, fixture) {
@@ -187,7 +195,15 @@ async function pharmacistWorkflow(staff, admin, baseUrl) {
     await review.getByLabel("Review Decision").selectOption("APPROVED");
     const validUntil = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
     await fill(staff, { "valid-until": validUntil, "authorized-quantity": "1", "review-notes": "Verified synthetic browser fixture." });
+    const reviewSaved = responseFor(staff, documentPath.replace(/\/document$/, "/review"), "POST");
+    const confirmation = staff.waitForEvent("dialog").then(async prompt => {
+        assert.equal(prompt.type(), "confirm");
+        assert.match(prompt.message(), /Approve this prescription/);
+        await prompt.accept();
+    });
     await review.getByRole("button", { name: "Submit Review" }).click();
+    await confirmation;
+    await successful(await reviewSaved);
     await review.waitFor({ state: "hidden" });
     await staff.getByRole("button", { name: "Approved", exact: true }).click();
     await staff.getByRole("row").filter({ hasText: "Fixturex" }).getByRole("button", { name: "View Details" }).waitFor();
@@ -267,13 +283,18 @@ async function adminOperations(page) {
 
 async function assistants(page, baseUrl) {
     await go(page, baseUrl, "/user/chat");
-    for (const message of ["I need 2 Testamine 100 mg tablets", "yes", "Show my cart"]) {
+    async function sendChat(message) {
         await fill(page, { chatInput: message });
         const response = responseFor(page, "/api/chat", "POST");
         await page.locator("#sendBtn").click();
-        await successful(await response);
+        return (await successful(await response)).json();
     }
-    const cart = await (await successful(await page.request.get(baseUrl + "/user/api/cart/summary"))).json();
+    for (const message of ["I need 2 Testamine 100 mg tablets", "yes", "Show my cart"]) {
+        await sendChat(message);
+    }
+    const summary = await (await successful(await page.request.get(baseUrl + "/user/api/cart/summary"))).json();
+    assert(Number.isInteger(summary.cart_id), "Chat did not create a customer cart");
+    const cart = await (await successful(await page.request.get(baseUrl + `/carts/${summary.cart_id}`))).json();
     assert(cart.items.some(item => item.product_id === 9900001 && item.quantity === 2));
 
     await go(page, baseUrl, "/user/voice");
@@ -283,6 +304,23 @@ async function assistants(page, baseUrl) {
     const response = await successful(await voice);
     assert.equal(new URL(response.url()).searchParams.get("channel"), "voice");
     await page.locator("#voiceLog").getByText(/Testamine/).first().waitFor();
+
+    await go(page, baseUrl, "/user/chat");
+    assert.equal((await sendChat("Proceed to payment")).stage, "CHECKOUT_VALIDATED");
+    assert.equal((await sendChat("Proceed to payment")).stage, "DELIVERY_SELECT");
+    const delivery = await sendChat("Use my saved address");
+    assert.equal(delivery.stage, "DELIVERY_CONFIRM");
+    assert(delivery.response.includes(deliveryAddress));
+    const confirmation = await sendChat("yes");
+    assert.equal(confirmation.action.type, "INITIATE_PAYMENT");
+    assert.equal(confirmation.action.delivery_confirmed, true);
+    await page.getByRole("link", { name: "Continue to Secure Checkout" }).click();
+    await page.waitForURL("**/checkout/payment?*source=chat");
+    const chatPayment = responseFor(page, "/payments/verify", "POST");
+    const resumption = responseFor(page, "/api/chat/payment/resume", "POST");
+    await page.locator("#pay-button").click();
+    assert.equal((await (await successful(await chatPayment)).json()).decision, "SUCCESS");
+    await successful(await resumption);
 }
 
 async function mobilePages(customer, staff, admin, baseUrl) {
@@ -334,7 +372,7 @@ async function run() {
         child = spawn(python, ["-m", "scripts.browser_test_server"], {
             cwd: fixture,
             env: {
-                PATH: process.env.PATH, PYTHONUTF8: "1", INVENTORY_MODE: "DEMO",
+                PATH: process.env.PATH, PYTHONUTF8: "1", INVENTORY_MODE: "DEMO", SMTP_ENABLED: "false",
                 SESSION_SECRET: randomBytes(32).toString("hex"),
                 RAZORPAY_KEY_ID: "rzp_test_browser_fixture", RAZORPAY_KEY_SECRET: gatewaySecret,
                 PHARMAGENT_ISOLATED_TEST: "1", HF_HUB_OFFLINE: "1", TRANSFORMERS_OFFLINE: "1",
@@ -373,11 +411,11 @@ async function run() {
         const customer = await createPage(browser, baseUrl, report.browserErrors);
         const staff = await createPage(browser, baseUrl, report.browserErrors);
         const admin = await createPage(browser, baseUrl, report.browserErrors);
-        await runStep("Customer registration and login", () => registerCustomer(customer, baseUrl));
+        await runStep("Customer registration, login, purchase history and dashboard search", () => registerCustomer(customer, baseUrl));
         await runStep("Catalogue filters, cart and prescription upload", () => catalogueAndPrescription(customer, baseUrl, fixture));
         await runStep("Staff registration, approval, and prescription review", () => pharmacistWorkflow(staff, admin, baseUrl));
         await runStep("Checkout, offline gateway, duplicate callback, tracking and invoice", () => checkoutAndInvoice(customer, baseUrl));
-        await runStep("Chat cart mutation and voice text fallback", () => assistants(customer, baseUrl));
+        await runStep("Chat cart, saved address, signed checkout and voice text fallback", () => assistants(customer, baseUrl));
         await runStep("Admin analytics, recovery, worker health and backup", () => adminOperations(admin));
         await runStep("Mobile customer and staff navigation", () => mobilePages(customer, staff, admin, baseUrl));
         assert.deepEqual(report.browserErrors, [], "Browser reported application errors");

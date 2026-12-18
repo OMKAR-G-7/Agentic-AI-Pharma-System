@@ -186,6 +186,7 @@ def test_delivery_workflow():
         assert data["stage"] == "PAYMENT_READY", data
         assert data["action"]["type"] == "INITIATE_PAYMENT"
         assert data["action"]["cart_id"] == CART_ID
+        assert data["action"]["delivery_confirmed"] is True
 
         select.assert_called_once_with(
             CART_ID, CUSTOMER_ID, None,

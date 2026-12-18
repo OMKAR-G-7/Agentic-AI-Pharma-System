@@ -30,6 +30,7 @@ class ChatAction(BaseModel):
         default=None,
         gt=0
     )
+    delivery_confirmed: bool = False
 
 class ChatCandidate(InventoryCandidate):
     select_command: str

@@ -53,6 +53,7 @@ function redirectAfterPayment(result) {
 
 const payButton = document.getElementById("pay-button");
 const paymentMessage = document.getElementById("payment-message");
+const paymentStatusLink = document.getElementById("payment-status-link");
 
 const orderMessages = {
 
@@ -94,9 +95,9 @@ const orderMessages = {
 };
 
 
-if (payButton && paymentMessage) {
+if (payButton && paymentMessage && paymentStatusLink) {
 
-        paymentMessage.setAttribute("role", "status");
+    paymentMessage.setAttribute("role", "status");
 
     paymentMessage.setAttribute(
         "aria-live",
@@ -143,6 +144,7 @@ if (payButton && paymentMessage) {
 
                 payButton.textContent = "Confirmation Pending";
                 payButton.disabled = true;
+                paymentStatusLink.hidden = false;
 
                 return;
             }
@@ -157,11 +159,11 @@ if (payButton && paymentMessage) {
                     message + " Order ID: " + result.order_id;
 
                 payButton.textContent = "Payment Verified";
-payButton.disabled = true;
+                payButton.disabled = true;
 
-redirectAfterPayment(result);
+                redirectAfterPayment(result);
 
-return;
+                return;
             }
 
             paymentMessage.textContent =
@@ -169,6 +171,7 @@ return;
 
             payButton.textContent = "Verification Required";
             payButton.disabled = true;
+            paymentStatusLink.hidden = false;
 
         } catch (error) {
 
@@ -176,8 +179,9 @@ return;
                 (error.message || "Payment could not be confirmed.") +
                 " Check your payment status before attempting again.";
 
-            payButton.textContent = "Check Payment Status";
+            payButton.textContent = "Payment Interrupted";
             payButton.disabled = true;
+            paymentStatusLink.hidden = false;
         }
     });
 }
