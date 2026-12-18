@@ -1,4 +1,5 @@
 from app.services.inventory_batch_service import available_stock_expression
+from app.database.db import get_connection
 from difflib import SequenceMatcher
 import os
 import re
@@ -9,12 +10,9 @@ try:
     from rapidfuzz.fuzz import ratio as rapid_ratio
 except ImportError:
     rapid_ratio = None
-from pathlib import Path
-
 from app.services.prescription_service import SIMULATED_POLICY_SOURCES, effective_prescription_status
 
-BASE_DIR = Path(__file__).resolve().parents[2]
-DB_PATH = BASE_DIR / "data" / "pharmagent.db"
+DB_PATH = None
 
 MAX_CANDIDATES = 20
 FUZZY_MIN_SCORE = int(os.getenv("MEDICINE_FUZZY_MIN_SCORE", "75"))
@@ -145,8 +143,7 @@ def _query_catalogue(medicine_name: str, quantity: int | None):
     if quantity is not None and quantity <= 0:
         raise ValueError("Quantity must be greater than zero.")
 
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = get_connection(DB_PATH)
 
     try:
         cursor = conn.cursor()
@@ -286,8 +283,7 @@ def check_inventory_by_product_id(product_id: int, quantity: int):
     if quantity <= 0:
         raise ValueError("Quantity must be greater than zero.")
 
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
+    conn = get_connection(DB_PATH)
 
     try:
         cursor = conn.cursor()
@@ -376,7 +372,7 @@ def catalogue_prompt_terms():
     from contextlib import closing
 
     try:
-        with closing(sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        with closing(get_connection(DB_PATH, read_only=True)) as conn:
             return [row[0] for row in conn.execute("""
                 SELECT DISTINCT TRIM(generic_name) FROM medicines
                 WHERE is_active = 1 AND LENGTH(TRIM(generic_name)) BETWEEN 3 AND 30

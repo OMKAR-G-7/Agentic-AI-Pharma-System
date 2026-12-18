@@ -37,7 +37,7 @@ jobs:
       - name: Isolated regression
         run: |
           set -o pipefail
-          python scripts/run_isolated_tests.py --legacy-fixtures --report regression.json | tee regression.log
+          python scripts/run_isolated_tests.py --legacy-fixtures --smokes --report regression.json | tee regression.log
       - name: Catalogue rendering tests
         run: node --test app/tests/test_catalogue_replies.cjs
       - name: Save regression output

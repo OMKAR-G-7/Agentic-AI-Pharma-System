@@ -151,7 +151,7 @@ def legacy_statements(case):
                 VALUES (?, 202796, 'fixture-only', 'APPROVED', 'FIXTURE_PHARMACIST', CURRENT_TIMESTAMP)""",
             ("PATb07d51f032614ac6",),
         ))
-    if case in {"test_payment_init_audit", "test_order"}:
+    if case == "test_payment_init_audit":
         customer("PAT001")
         statements.extend([
             ("INSERT OR IGNORE INTO carts (cart_id, customer_id, status) VALUES (1, 'PAT001', 'ACTIVE')", ()),

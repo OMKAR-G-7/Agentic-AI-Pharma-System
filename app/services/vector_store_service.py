@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import chromadb
-from sentence_transformers import SentenceTransformer
 
 
 # Project paths
@@ -10,7 +9,6 @@ VECTOR_DB_PATH = BASE_DIR / "data" / "regulatory_db"
 
 # Configuration
 COLLECTION_NAME = "pharmagent_regulatory_evidence"
-EMBEDDING_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 BATCH_SIZE = 32
 
 # Persistent ChromaDB client
@@ -23,12 +21,6 @@ collection = client.get_or_create_collection(
     name=COLLECTION_NAME,
     metadata={"hnsw:space": "cosine"}
 )
-
-# Load embedding model once, when this module is imported
-embedding_model = SentenceTransformer(
-    EMBEDDING_MODEL_NAME
-)
-
 
 def index_regulatory_chunks(
     chunks: list[dict],
@@ -43,6 +35,8 @@ def index_regulatory_chunks(
             "indexed_count": 0,
             "message": "No regulatory chunks supplied."
         }
+
+    from app.services.embedding_service import generate_embeddings
 
     indexed_count = 0
 
@@ -74,12 +68,7 @@ def index_regulatory_chunks(
             for item in batch
         ]
 
-        embeddings = embedding_model.encode(
-            documents,
-            batch_size=BATCH_SIZE,
-            normalize_embeddings=True,
-            show_progress_bar=False
-        ).tolist()
+        embeddings = generate_embeddings(documents)
 
         collection.upsert(
             ids=ids,
@@ -114,15 +103,15 @@ def search_regulatory_evidence(
     if top_k <= 0:
         raise ValueError("top_k must be greater than zero.")
 
-    query_embedding = embedding_model.encode(
-        [query],
-        normalize_embeddings=True,
-        show_progress_bar=False
-    ).tolist()
+    document_count = collection.count()
+    if document_count == 0:
+        return []
+
+    from app.services.embedding_service import generate_query_embedding
 
     results = collection.query(
-        query_embeddings=query_embedding,
-        n_results=min(top_k, collection.count()),
+        query_embeddings=[generate_query_embedding(query)],
+        n_results=min(top_k, document_count),
         where={"jurisdiction": jurisdiction.upper()},
         include=["documents", "metadatas", "distances"]
     )
