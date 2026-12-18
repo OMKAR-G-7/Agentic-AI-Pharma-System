@@ -21,14 +21,4 @@ class UserIntent(BaseModel):
         default_factory=list
     )
 
-    suggested_medicines: list[str] = Field(
-        default_factory=list,
-        description=(
-            "For MEDICINE_ADVICE, suggest relevant commonly used "
-            "medicine names based on the symptoms. "
-            "Do not leave this empty when reasonable suggestions "
-            "can be made."
-        )
-    )
-
     user_message_summary: Optional[str] = None

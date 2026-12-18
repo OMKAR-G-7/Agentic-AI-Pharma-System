@@ -48,10 +48,13 @@ from app.services.order_extraction_service import (
     extract_explicit_order,
     extract_simple_medicine_order,
     extract_catalogue_batch,
+    ground_model_order,
     is_multi_item_request,
     clarification_result,
     parse_quantity,
-    NUMBER_PATTERN
+    NUMBER_PATTERN,
+    ORDER_PREFIX,
+    UNSAFE_PATTERN,
 )
 
 from app.agents.order_tracking_agent import OrderTrackingAgent
@@ -200,12 +203,8 @@ EXTRACTION RULES:
 - Do not invent missing information.
 
 MEDICINE ADVICE:
-Provide general medicine information only when appropriate.
-Suggested medicines must be relevant and non-personalized.
-If information is insufficient or symptoms are serious,
-leave suggestions empty and include an appropriate caution.
-Never diagnose, prescribe, guarantee a cure, or assume suitability.
-Never recommend prescription-only treatment for self-medication.
+Classify advice requests so the pharmacy can direct customers to a clinician.
+Do not infer a diagnosis, treatment, prescription or order from symptoms.
 
 SAFETY:
 Medicine advice is not purchase authorization.
@@ -237,8 +236,7 @@ Return empty items.
 "मला ताप आला आहे"
 Return empty items.
 Return only the UserIntent schema.
-Use suggested_medicines only for MEDICINE_ADVICE.
-Use empty lists when symptoms or suggestions do not apply.
+Use an empty symptoms list when symptoms do not apply.
 Keep user_message_summary concise.
 """
 
@@ -733,6 +731,7 @@ def order_handler(
 
     catalogue_batch = extract_catalogue_batch(latest_text)
     result = extract_explicit_order(latest_text) or catalogue_batch
+    used_model = False
 
     if result is None:
 
@@ -760,36 +759,19 @@ def order_handler(
 
     else:
 
-        # Complex single-item requests use the LLM.
-        # Previous assistant messages are deliberately
-        # excluded from new order extraction.
-
-        result = invoke_chat_model(order_llm,
-            [
-                SystemMessage(
-                    content=ORDER_SYSTEM_PROMPT
-                ),
-                HumanMessage(
-                    content=latest_text
-                )
-            ]
-        )
-
-        # A single-item fallback must not invent
-        # additional medicine entries.
-
-        if len(result.items) > 1:
-
+        request = latest_text.strip().replace("’", "'")
+        order_prefix = ORDER_PREFIX.match(request)
+        if order_prefix and "?" not in request and not UNSAFE_PATTERN.search(request):
+            proposed = invoke_chat_model(order_llm, [
+                SystemMessage(content=ORDER_SYSTEM_PROMPT),
+                HumanMessage(content=request),
+            ])
+            used_model = True
+            result = ground_model_order(proposed, request[order_prefix.end():])
+        else:
             result = clarification_result(
-                "I couldn't reliably identify your "
-                "medicine request. Please specify one "
-                "medicine with its quantity and strength."
+                "Please specify one catalogue medicine with its quantity and strength."
             )
-
-        print(
-            "[PERFORMANCE] LLM order extraction: "
-            f"{perf_counter() - started:.2f} seconds"
-        )
 
     # Step 2: Check clarification
     if result.needs_clarification or not result.items:
@@ -854,7 +836,7 @@ def order_handler(
 
             item = result.items[0]
 
-            if re.search(r"\bsome\s+", latest_text, re.IGNORECASE):
+            if not used_model and re.search(r"\bsome\s+", latest_text, re.IGNORECASE):
                 query = " ".join(filter(None, (item.medicine, item.dosage, item.unit)))
                 inventory = check_inventory(query, 1)
                 candidates = inventory.get("candidates", [])
@@ -1067,7 +1049,7 @@ def order_handler(
             "action_id": str(uuid4()),
             "add_on_selection": (
                 len(result.items) == 1 and not original_item.unit and not original_item.dosage
-                and config["configurable"].get("source") != "voice"
+                and not used_model and config["configurable"].get("source") != "voice"
             ),
         }
 
@@ -1088,15 +1070,15 @@ def order_handler(
 
     # Direct cart addition for unambiguous orders.
 
-    direct_result = add_unambiguous_order_to_cart(
-        state=state,
-        config=config,
-        extracted_order=result,
-        inventory_result=inventory_result
-    )
-
-    if direct_result is not None:
-        return direct_result
+    if not used_model:
+        direct_result = add_unambiguous_order_to_cart(
+            state=state,
+            config=config,
+            extracted_order=result,
+            inventory_result=inventory_result
+        )
+        if direct_result is not None:
+            return direct_result
 
     # Confirm a single catalogue candidate without all the explicit details.
 
@@ -1112,12 +1094,12 @@ def order_handler(
             item.status == "AVAILABLE"
             and item.product_id
             and item.product_name
-            and item.match_method in {
+            and (used_model or item.match_method in {
                 "PARTIAL",
                 "ALIAS",
                 "CATALOGUE_NAME",
                 "FUZZY"
-            }
+            })
         ):
 
             return {
@@ -1329,28 +1311,14 @@ def order_handler(
 # MEDICINE ADVICE HANDLER
 # ============================================================
 
-def medicine_advice_handler(state: ChatState):
-
-    intent = state["intent"]
-
-    symptoms = ", ".join(intent.symptoms)
-    suggestions = intent.suggested_medicines
-
-    if suggestions:
-        medicine_names = ", ".join(suggestions)
-
-        response = (
-            f"For {symptoms}, possible medicine options are: "
-            f"{medicine_names}. "
-            "The system will verify availability and safety before "
-            "any medicine is ordered.")
-
-    else:
-        response = (
-            f"I understand you have {symptoms}. "
-            "I need more information before suggesting a medicine.")
-
-    return {"response": response}
+def medicine_advice_handler(_state: ChatState):
+    return {
+        "response": (
+            "Please speak with a pharmacist or clinician for guidance about "
+            "your symptoms, medicine choices or dosage. I can help you find "
+            "a specific product in the catalogue."
+        )
+    }
 
 
 # ============================================================
@@ -2344,8 +2312,6 @@ def clarification_handler(
 
     if stage == "SELECT_PRODUCT":
 
-        candidates = pending.get("candidates", [])
-
         selected = selected_card
 
         selection_text = re.sub(
@@ -2675,7 +2641,9 @@ def clarification_handler(
             "y",
             "sure",
             "yes please",
-            "i need another medicine"
+            "i need another medicine",
+            "add one more medicine",
+            "add another medicine",
         }:
             return {
                 "pending_order": None,
@@ -2685,7 +2653,7 @@ def clarification_handler(
                 )
             }
 
-        new_order = extract_explicit_order(message)
+        new_order = extract_explicit_order(message) or extract_catalogue_batch(message)
 
         if new_order is None:
 
@@ -2859,6 +2827,7 @@ def clarification_handler(
             "yes proceed",
             "yes, proceed",
             "proceed with payment",
+            "proceed to payment",
             "yes proceed with payment",
             "yes, proceed with payment",
             "confirm payment",

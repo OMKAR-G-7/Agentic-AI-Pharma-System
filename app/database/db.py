@@ -7,8 +7,8 @@ BASE_DIR = Path(__file__).resolve().parents[2]
 DB_PATH = BASE_DIR / "data" / "pharmagent.db"
 
 
-def get_connection(path=None):
-    conn = sqlite3.connect(DB_PATH if path is None else path, timeout=15)
+def get_connection(path=None, *, timeout=15):
+    conn = sqlite3.connect(DB_PATH if path is None else path, timeout=timeout)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn

@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from time import perf_counter
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,7 @@ from threading import local
 context = local()
 original_connect = socket.socket.connect
 original_socketpair = socket.socketpair
+original_sendto = socket.socket.sendto
 
 def block_connection(*args, **kwargs):
     raise ConnectionRefusedError("Network is disabled in isolated PharmAgent tests.")
@@ -45,6 +47,22 @@ def socketpair(*args, **kwargs):
 socket.socket.connect = connect
 socket.socket.connect_ex = socket.create_connection = block_connection
 socket.socketpair = socketpair
+socket.getaddrinfo = socket.gethostbyname = socket.gethostbyname_ex = block_connection
+socket.gethostbyaddr = socket.getnameinfo = block_connection
+
+def sendto(sock, *args, **kwargs):
+    if sock.family in (socket.AF_INET, socket.AF_INET6):
+        return block_connection()
+    return original_sendto(sock, *args, **kwargs)
+
+socket.socket.sendto = sendto
+if hasattr(socket.socket, "sendmsg"):
+    original_sendmsg = socket.socket.sendmsg
+    def sendmsg(sock, *args, **kwargs):
+        if sock.family in (socket.AF_INET, socket.AF_INET6):
+            return block_connection()
+        return original_sendmsg(sock, *args, **kwargs)
+    socket.socket.sendmsg = sendmsg
 from app.database.db import get_connection, init_db
 init_db()
 with closing(get_connection()) as connection, connection:
@@ -57,13 +75,16 @@ runpy.run_module(module, run_name="__main__", alter_sys=True)
 
 
 LEGACY_PARACETAMOL_CASES = {
-    "test_additional_medicine", "test_agent_cart_idempotency", "test_agent_cart_integration",
+    "test_agent_cart_idempotency", "test_agent_cart_integration",
     "test_agent_cart_service", "test_cart_clear", "test_chat_memory",
-    "test_payment_audit_failure_integration", "test_payment_audit_reconciliation",
     "test_payment_resume_api", "test_quantity_continuation",
 }
 LEGACY_CHOICE_CASES = {
-    "test_additional_medicine", "test_agent_cart_integration", "test_chat_memory", "test_quantity_continuation",
+    "test_agent_cart_integration", "test_chat_memory", "test_quantity_continuation",
+}
+RUNTIME_ENVIRONMENT = {
+    "PATH", "LANG", "LC_ALL", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT",
+    "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH",
 }
 OFFLINE_SMOKES = (
     "test_checkout_validation.py", "test_order.py", "test_prescription.py", "test_safety.py",
@@ -144,24 +165,30 @@ def legacy_statements(case):
     return statements
 
 
-def run_test(path, snapshot, use_fixtures):
-    module = ".".join(path.relative_to(ROOT).with_suffix("").parts)
+def run_test(path, source, snapshot, use_fixtures):
+    relative = path.relative_to(ROOT)
+    module = ".".join(relative.with_suffix("").parts)
     with TemporaryDirectory(prefix="pharmagent-test-") as directory:
         isolated = Path(directory)
         for name in ("app", "scripts"):
-            shutil.copytree(ROOT / name, isolated / name, ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(source / name, isolated / name)
         (isolated / "data").mkdir()
         if snapshot:
             with closing(sqlite3.connect(f"{snapshot.as_uri()}?mode=ro", uri=True)) as source:
                 with closing(sqlite3.connect(isolated / "data" / "pharmagent.db")) as target:
                     source.backup(target)
         if path.parent == ROOT:
-            shutil.copy2(path, isolated / path.name)
-        env = {
-            key: value for key, value in os.environ.items()
-            if not key.startswith(("RAZORPAY_", "SMTP_", "SESSION_", "PYTHONPATH"))
-        }
+            shutil.copy2(source / relative, isolated / path.name)
+        env = {key: value for key, value in os.environ.items() if key.upper() in RUNTIME_ENVIRONMENT}
         env.update(
+            HOME=str(isolated),
+            USERPROFILE=str(isolated),
+            XDG_CACHE_HOME=str(isolated / ".cache"),
+            HF_HUB_OFFLINE="1",
+            TRANSFORMERS_OFFLINE="1",
+            OPENBLAS_NUM_THREADS="1",
+            OMP_NUM_THREADS="1",
+            MKL_NUM_THREADS="1",
             SESSION_SECRET="isolated-pharmagent-tests",
             INVENTORY_MODE="DEMO",
             RAZORPAY_KEY_ID="rzp_test_offline",
@@ -173,12 +200,13 @@ def run_test(path, snapshot, use_fixtures):
             fixtures = legacy_statements(path.stem) if use_fixtures else []
             result = subprocess.run(
                 [sys.executable, "-c", BOOTSTRAP, module, json.dumps(fixtures)], cwd=isolated, env=env,
-                stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=110,
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                encoding="utf-8", errors="replace", timeout=110,
             )
         except subprocess.TimeoutExpired:
             return "FAIL", module, "Timed out."
         if result.returncode:
-            log = "\n".join((result.stdout + result.stderr).splitlines()[-16:])
+            log = "\n".join(result.stdout.splitlines()[-32:])
             return "FAIL", module, log
         return "PASS", module, ""
 
@@ -190,25 +218,58 @@ def main():
     parser.add_argument("--smokes", action="store_true", help="Include offline standalone smoke scripts.")
     parser.add_argument("--match", default="", help="Run modules whose filename contains this text.")
     parser.add_argument("--v5", action="store_true", help="Run only self-contained V5 tests.")
+    parser.add_argument("--report", type=Path, help="Write an isolated test summary as JSON.")
+    parser.add_argument("--jobs", type=int, default=4, help="Concurrent test processes (default: 4).")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1.")
     snapshot = args.snapshot.resolve(strict=True) if args.snapshot else None
     cases = sorted((ROOT / "app" / "tests").glob("test_v5*.py" if args.v5 else "test_*.py"))
     cases = [path for path in cases if path.stem != "test_utils" and args.match in path.stem]
+    skipped = []
     if args.smokes:
         cases.extend(ROOT / path for path in OFFLINE_SMOKES if args.match in path)
         for module, reason in SKIPPED_SMOKES.items():
             if args.match in module:
                 print(f"SKIP {module} ({reason})")
+                skipped.append({"module": module, "reason": reason})
     if not cases:
         parser.error("No matching test modules.")
     counts = {"PASS": 0, "FAIL": 0}
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        for status, module, output in pool.map(lambda path: run_test(path, snapshot, args.legacy_fixtures), cases):
-            counts[status] += 1
-            print(status, module, flush=True)
-            if output:
-                print(output, flush=True)
+    results = []
+    started = perf_counter()
+
+    with TemporaryDirectory(prefix="pharmagent-source-") as directory:
+        source = Path(directory)
+        for name in ("app", "scripts"):
+            shutil.copytree(ROOT / name, source / name, ignore=shutil.ignore_patterns("__pycache__"))
+        for path in cases:
+            if path.parent == ROOT:
+                shutil.copy2(path, source / path.name)
+
+        def run_case(path):
+            case_started = perf_counter()
+            result = run_test(path, source, snapshot, args.legacy_fixtures)
+            return *result, round(perf_counter() - case_started, 3)
+
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            for status, module, output, seconds in pool.map(run_case, cases):
+                counts[status] += 1
+                results.append({"module": module, "status": status, "seconds": seconds})
+                print(status, module, flush=True)
+                if output:
+                    print(output, flush=True)
     print(f"{counts['PASS']} passed, {counts['FAIL']} failed.")
+    if args.report:
+        args.report.parent.mkdir(parents=True, exist_ok=True)
+        args.report.write_text(json.dumps({
+            "suite": "isolated",
+            "passed": counts["PASS"],
+            "failed": counts["FAIL"],
+            "seconds": round(perf_counter() - started, 3),
+            "results": results,
+            "standalone_skips": skipped,
+        }, indent=2) + "\n", encoding="utf-8")
     return int(bool(counts["FAIL"]))
 
 

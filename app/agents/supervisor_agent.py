@@ -890,7 +890,9 @@ class SupervisorAgent:
                 "recheck checkout"
             }
 
-            if message.casefold().strip().rstrip(".?!") in checkout_commands:
+            if normalized_message in checkout_commands or (
+                normalized_message == "proceed to payment" and previous_stage != "CHECKOUT_VALIDATED"
+            ):
 
                 from app.agents.chat_agent import (
                     build_checkout_response

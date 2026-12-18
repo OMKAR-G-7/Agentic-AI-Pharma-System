@@ -1,12 +1,13 @@
 from uuid import uuid4
 
-from app.tests.test_utils import create_test_customer
+from app.tests.test_utils import create_test_customer, seed_testamine_tablet
 from app.agents.chat_agent import run_chat_agent
 from app.agents.cart_agent import cart_agent
 
 
 def run_tests():
 
+    seed_testamine_tablet()
     customer_id = create_test_customer()
 
     conversation_id = (

@@ -30,7 +30,7 @@ def start_delivery(customer_id, pending):
 
 def advance_delivery(customer_id, pending, message):
     stage = pending['stage']
-    answer = normalize_multilingual_command(message, 'CHECKOUT_VALIDATED').casefold().strip().rstrip('.?!।')
+    answer = normalize_multilingual_command(message, stage).casefold().strip().rstrip('.?!।')
     if answer in ('cancel','no','stop','checkout later'):
         return None, 'Checkout cancelled. Your cart is unchanged.', None
     cart = valid_cart(customer_id, pending)
@@ -41,16 +41,16 @@ def advance_delivery(customer_id, pending, message):
             return {**pending,'stage':'DELIVERY_NEW'}, 'Type or dictate your complete delivery address, including recipient, phone and PIN code. It will be used for this order only.', None
         rows = pending['delivery_options']
         words = {'one':1,'two':2,'three':3,'four':4,'five':5}
-        if answer == 'default':
+        if answer in ('default', 'existing address'):
             number = next(
                 (i + 1 for i, row in enumerate(rows)
                  if row.get('is_default')),
                 0
             )
+            if not number and answer == 'existing address' and len(rows) == 1:
+                number = 1
             if not number:
                 return pending, 'No default address is set. Choose a listed address number.', None
-        elif answer == 'existing address':
-            number = 1 if len(rows) == 1 else 0
         else:
             number = words.get(
                 answer,

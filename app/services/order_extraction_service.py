@@ -1,4 +1,5 @@
 from app.services.medicine_recognition_service import normalize_spoken_strength
+from app.services.inventory_service import STRENGTH, normalize_name
 import re
 
 from app.schemas.order import MedicineItem, OrderExtraction
@@ -86,6 +87,34 @@ def clarification_result(message: str):
         needs_clarification=True,
         clarification_question=message
     )
+
+
+def ground_model_order(proposed: OrderExtraction, request_body: str) -> OrderExtraction:
+    clarification = clarification_result(
+        "Please specify one catalogue medicine with its quantity and strength."
+    )
+    if proposed.needs_clarification or len(proposed.items) != 1:
+        return clarification
+
+    item = proposed.items[0]
+    body = normalize_name(request_body)
+    medicine = normalize_name(item.medicine)
+    dosage = normalize_name(item.dosage or "")
+    proposed_strengths = STRENGTH.findall(f"{medicine} {dosage}")
+    unit = normalize_name(item.unit or "").removesuffix("s")
+    if (
+        not medicine
+        or f" {medicine} " not in f" {body} "
+        or (dosage and f" {dosage} " not in f" {body} ")
+        or set(STRENGTH.findall(body)) != set(proposed_strengths)
+        or (unit and not re.search(rf"\b{re.escape(unit)}s?\b", body))
+    ):
+        return clarification
+
+    # Derive the quantity from the original request and keep strengths separate.
+    amount = re.match(rf"({NUMBER_PATTERN})\s+", request_body, re.IGNORECASE)
+    quantity = parse_quantity(amount[1]) if amount and not STRENGTH.match(body) else None
+    return OrderExtraction(items=[item.model_copy(update={"quantity": quantity})])
 
 
 def is_multi_item_request(text: str) -> bool:

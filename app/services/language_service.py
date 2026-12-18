@@ -1,6 +1,8 @@
 import re
 import unicodedata
 
+from app.services.order_extraction_service import NUMBER_PATTERN, parse_quantity
+
 
 COMMAND_ALIASES = {
 
@@ -42,6 +44,14 @@ COMMAND_ALIASES = {
     "चेकआउट करो": "checkout",
     "चेकआउट करा": "checkout",
     "चेकआउट": "checkout",
+
+    # Contextual cart edits and saved delivery addresses
+    "remove the previous medicine": "remove last medicine",
+    "पिछली दवा हटाओ": "remove last medicine",
+    "मागील औषध काढा": "remove last medicine",
+    "use my saved address": "existing address",
+    "मेरा सहेजा हुआ पता इस्तेमाल करो": "existing address",
+    "माझा जतन केलेला पत्ता वापरा": "existing address",
 
     # Hinglish commands
     "mera cart dikhao": "show my cart",
@@ -94,7 +104,10 @@ CONFIRMATION_STAGES = {
     "CHECKOUT_VALIDATED",
     "CONFIRM_VOICE_ORDER",
     "CONFIRM_CLEAR_CART",
-    "CONFIRM_VOICE_CART_EDIT"
+    "CONFIRM_VOICE_CART_EDIT",
+    "DELIVERY_SELECT",
+    "DELIVERY_NEW",
+    "DELIVERY_CONFIRM",
 }
 
 
@@ -105,12 +118,22 @@ DEVANAGARI_DIGITS = str.maketrans(
 
 
 MIXED_REQUEST = re.compile(
-    r"^(?:(?:mujhe|mala|मुझे|मला)\s+(.+?)\s+(?:chahiye|pahije|चाहिए|पाहिजे)"
+    r"^(?:(?:mujhe|mala|मुझे|मला)\s+(.+?)\s+(?:chahiye|pahije|pahijet|चाहिए|पाहिजे|पाहिजेत|हवे|हव्यात)"
     r"|(?:add\s+karo|add\s+kara|add\s+करो|add\s+करा)\s+(.+))$",
     re.IGNORECASE,
 )
-MIXED_NUMBER = {"ek": "1", "do": "2", "don": "2", "teen": "3", "tin": "3",
-                "एक": "1", "दो": "2", "दोन": "2", "तीन": "3"}
+MIXED_NUMBER = {
+    "ek": 1, "एक": 1,
+    "do": 2, "don": 2, "दो": 2, "दोन": 2,
+    "teen": 3, "tin": 3, "तीन": 3,
+    "char": 4, "chaar": 4, "चार": 4,
+    "paanch": 5, "panch": 5, "pach": 5, "पांच": 5, "पाँच": 5, "पाच": 5,
+    "chhe": 6, "chhah": 6, "saha": 6, "छह": 6, "सहा": 6,
+    "saat": 7, "sat": 7, "सात": 7,
+    "aath": 8, "आठ": 8,
+    "nau": 9, "nauu": 9, "नौ": 9, "नऊ": 9,
+    "das": 10, "daha": 10, "दस": 10, "दहा": 10,
+}
 MIXED_NEGATIVE = {"nahi", "nahin", "nako", "mat", "नहीं", "नही", "नको", "मत"}
 
 
@@ -122,8 +145,9 @@ def _normalize_mixed_order(text, stage):
     if MIXED_NEGATIVE.intersection(body.casefold().split()):
         return "cancel"
     head, separator, rest = body.partition(" ")
-    if separator and head.casefold() in MIXED_NUMBER:
-        body = MIXED_NUMBER[head.casefold()] + " " + rest
+    number = MIXED_NUMBER.get(head.casefold())
+    if number is not None:
+        body = f"{number}{separator}{rest}"
     if re.fullmatch(r"[1-9]\d{0,5}(?:\s+(?:units?|tablets?|capsules?))?", body, re.IGNORECASE):
         return body if stage == "SELECT_QUANTITY" else "please specify a catalogue medicine"
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .,/&+-]{0,130}", body):
@@ -154,6 +178,15 @@ def normalize_multilingual_command(
     if key in COMMAND_ALIASES:
 
         return COMMAND_ALIASES[key]
+
+    if stage in {"SELECT_QUANTITY", "SELECT_STRENGTH", "SELECT_PRODUCT", "DELIVERY_SELECT"}:
+        number = MIXED_NUMBER.get(key)
+        if number is not None:
+            return str(number)
+
+    quantity_change = re.fullmatch(rf"(?:change|set|update) (?:the )?quantity to ({NUMBER_PATTERN})", key)
+    if quantity_change:
+        return f"make it {parse_quantity(quantity_change[1])}"
 
     if stage in CONFIRMATION_STAGES:
 

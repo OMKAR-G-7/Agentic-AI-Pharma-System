@@ -10,7 +10,7 @@ def catalogue_product_page(candidates, page=0):
 
 
 STRENGTH_PATTERN = re.compile(
-    r"\b\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|iu)\b",
+    r"\b(\d+(?:\.\d+)?)\s*(mg|mcg|g|ml|iu)\b",
     re.IGNORECASE
 )
 
@@ -21,7 +21,8 @@ def extract_strength(product_name: str) -> str | None:
     if not match:
         return None
 
-    return re.sub(r"\s+", " ", match.group()).strip()
+    value, unit = match.groups()
+    return f"{value} {unit.lower()}"
 
 
 def build_clarification_response(
@@ -81,16 +82,20 @@ def build_clarification_response(
         options = "\n".join(
             f"{index}. {product['product_name']}"
             for index, product in enumerate(
-                products,
+                products[:PRODUCTS_PER_PAGE],
                 start=1
             )
+        )
+        more_options = (
+            " Say 'show me other options' to see more matches."
+            if len(products) > PRODUCTS_PER_PAGE else ""
         )
 
         return (
             f"I found multiple products for "
             f"{medicine_name}:\n\n"
             f"{options}\n\n"
-            f"Which product would you prefer?"
+            f"Which product would you prefer?{more_options}"
         )
 
     return (
